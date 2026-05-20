@@ -33,4 +33,3 @@ com/unifiedmedia/cms/pipeline/core/MediaDetailDraft.class
 com/unifiedmedia/cms/pipeline/spi/MediaDetailLoader.class
 com/unifiedmedia/cms/entity/Asset.class
 com/unifiedmedia/cms/pipeline/core/VfsFile$VfsFileBuilder.class
-com/unifiedmedia/cms/pipeline/core/BaseInputNode.class

@@ -1,7 +1,6 @@
 package com.unifiedmedia.cms.controller;
 
 import com.unifiedmedia.cms.plugin.NodeRegistryService;
-import com.unifiedmedia.cms.service.NodeRegistryService.CategoryDef;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -24,7 +23,7 @@ public class NodeController {
     }
 
     @GetMapping("/registry")
-    public ResponseEntity<List<CategoryDef>> getNodeRegistry() {
+    public ResponseEntity<List<NodeRegistryService.CategoryDef>> getNodeRegistry() {
         return ResponseEntity.ok(nodeRegistryService.getRegistry());
     }
 }

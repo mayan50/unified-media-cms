@@ -5,7 +5,6 @@
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/ArbitrationRequiredException.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/AssetDraft.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/BaseFlowControlNode.java
-/Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/BaseInputNode.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/BaseOutputNode.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/BaseProcessingNode.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/BookDetailDraft.java

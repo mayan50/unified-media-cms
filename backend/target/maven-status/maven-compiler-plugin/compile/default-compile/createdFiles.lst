@@ -1,1 +1,8 @@
+com/unifiedmedia/cms/config/WebConfig.class
+com/unifiedmedia/cms/config/AsyncConfig.class
 META-INF/extensions.idx
+com/unifiedmedia/cms/controller/NodeController.class
+com/unifiedmedia/cms/controller/CategoryController.class
+com/unifiedmedia/cms/pipeline/core/NodeMetaReader.class
+com/unifiedmedia/cms/controller/SettingsController.class
+com/unifiedmedia/cms/controller/LanguageController.class

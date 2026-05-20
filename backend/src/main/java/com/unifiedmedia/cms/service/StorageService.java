@@ -3,6 +3,7 @@ package com.unifiedmedia.cms.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
+import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;

@@ -8,10 +8,10 @@ import com.unifiedmedia.cms.pipeline.mergers.TagRelationMerger;
 import com.unifiedmedia.cms.pipeline.nodes.io.ArchiveNode;
 import com.unifiedmedia.cms.pipeline.nodes.processing.LlmAnalyzerNode;
 import com.unifiedmedia.cms.pipeline.nodes.scraper.DoubanScraperNode;
-import com.unifiedmedia.cms.pipeline.nodes.scraper.TmdbScraperNode;
 import com.unifiedmedia.cms.pipeline.spi.RelationMerger;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.plugin.Pf4jPluginManager;
+import com.unifiedmedia.cms.plugin.PluginController;
 import com.unifiedmedia.cms.plugin.PluginWatcherService;
 import com.unifiedmedia.cms.repository.*;
 import org.springframework.ai.ollama.OllamaChatModel;
@@ -50,9 +50,6 @@ public class PipelineAutoConfiguration {
     @Bean
     public NodeRegistry nodeRegistry() { return new NodeRegistry(); }
 
-    // ── Engine ──
-    @Bean
-    public PipelineEngine pipelineEngine() { return new PipelineEngine(); }
 
     // ── Loaders ──
     @Bean
@@ -84,8 +81,8 @@ public class PipelineAutoConfiguration {
     }
 
     @Bean
-    public com.unifiedmedia.cms.plugin.PluginController pluginController(NodeRegistry registry, Pf4jPluginManager pm) {
-        return new com.unifiedmedia.cms.plugin.PluginController(registry, pm);
+    public PluginController pluginController(NodeRegistry registry, Pf4jPluginManager pm) {
+        return new PluginController(registry, pm);
     }
 
     // ── Built-in Nodes (unmigrated) ──
@@ -97,8 +94,5 @@ public class PipelineAutoConfiguration {
         var n = new LlmAnalyzerNode(om, ollama, openai); r.registerBuiltIn(n); return n; }
     @Bean public DoubanScraperNode doubanScraperNode(NodeRegistry r) {
         var n = new DoubanScraperNode(); r.registerBuiltIn(n); return n; }
-    @Bean public TmdbScraperNode tmdbScraperNode(NodeRegistry r) {
-        var n = new TmdbScraperNode(); r.registerBuiltIn(n); return n; }
-
-    // 其余 9 个节点已迁移至插件 JAR，由 PF4J 加载
+    // 其余节点已迁移至插件 JAR，由 PF4J 加载
 }

@@ -36,21 +36,18 @@ export const getJobTasks = (jobId: string, page = 1, size = 50) => api.get(`/job
 export const getTasks = (params?: any) => api.get('/tasks', { params })
 export const getTask = (id: string) => api.get(`/tasks/${id}`)
 export const getTaskDetail = (id: string) => api.get(`/tasks/${id}/detail`)
-export const getTaskLogs = (taskId: string) => api.get(`/tasks/${taskId}/logs`)
 export const retryTask = (id: string) => api.post(`/tasks/${id}/retry`)
 export const deleteTask = (taskId: string, deleteAsset = false, deleteSourceFiles = false) =>
   api.delete(`/tasks/${taskId}`, { params: { deleteAsset, deleteSourceFiles } })
 
 
 // === Nodes ===
-export const getAvailableNodes = () => api.get('/nodes')
 export const getNodeRegistry = () => api.get('/nodes/registry')
 
 // === Templates ===
 export const getTemplates = () => api.get('/templates')
 export const createTemplate = (data: any) => api.post('/templates', data)
 export const updateTemplate = (id: string, data: any) => api.put(`/templates/${id}`, data)
-export const deleteTemplate = (id: string) => api.delete(`/templates/${id}`)
 
 // === Categories & Tags ===
 export const getCategories = () => api.get('/categories')

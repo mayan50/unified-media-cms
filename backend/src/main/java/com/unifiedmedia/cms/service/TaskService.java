@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.service;
 
 import com.unifiedmedia.cms.entity.*;
+import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +26,7 @@ public class TaskService {
     private final TagRepository tagRepository;
     private final CategoryRepository categoryRepository;
     private final ExternalIdRepository externalIdRepository;
-    private final com.unifiedmedia.cms.plugin.NodeRegistry nodeRegistry;
+    private final NodeRegistry nodeRegistry;
 
     // ==================== 查询 ====================
 

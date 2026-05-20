@@ -2,6 +2,8 @@ package com.unifiedmedia.cms.service;
 
 import com.unifiedmedia.cms.entity.*;
 import com.unifiedmedia.cms.pipeline.core.*;
+import com.unifiedmedia.cms.pipeline.engine.FileTaskLifecycleManager;
+import com.unifiedmedia.cms.pipeline.engine.PipelineGraphParser;
 import com.unifiedmedia.cms.pipeline.nodes.io.JobSourceScannerNode;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
@@ -10,12 +12,12 @@ import com.unifiedmedia.cms.pipeline.spi.PipelineEventListener;
 import com.unifiedmedia.cms.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.io.File;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -117,7 +119,7 @@ public class BatchJobService {
             return;
         }
 
-        java.io.File file = new java.io.File(ft.getFilePath());
+        File file = new File(ft.getFilePath());
         if (!file.exists()) {
             ft.setStatus("FAILED");
             ft.setErrorMessage("文件不存在: " + ft.getFilePath());
@@ -295,7 +297,7 @@ public class BatchJobService {
 
     // ==================== 图算法（委托 PipelineGraphParser）====================
 
-    private PipelineGraphParser.DagResult getOrParseGraph(UUID jobId, String graph) {
+    private PipelineGraphParser.DagResult getOrParseGraph(UUID jobId, Map<String, Object> graph) {
         return graphCache.computeIfAbsent(jobId, id -> graphParser.parseAndValidate(graph));
     }
 
