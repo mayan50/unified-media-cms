@@ -34,4 +34,15 @@ public interface StorageAdapter {
     default void rename(StorageNode node, String oldPath, String newName) {
         throw new UnsupportedOperationException("rename not supported by " + supports());
     }
+
+    /**
+     * 处理完成后清理。本地文件零拷贝不做事；远端文件推回+删除临时副本。
+     * 适配器自己判断 localPath vs remotePath。
+     */
+    default void cleanupAfterProcessing(VfsFile file) {
+        if (file.getLocalPath() != null && !file.getLocalPath().equals(file.getRemotePath())) {
+            uploadFromSandbox(null, Path.of(file.getLocalPath()), file.getRemotePath());
+            try { java.nio.file.Files.deleteIfExists(Path.of(file.getLocalPath())); } catch (Exception ignored) {}
+        }
+    }
 }

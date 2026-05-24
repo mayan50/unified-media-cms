@@ -3,12 +3,10 @@ package com.unifiedmedia.cms.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.pipeline.appliers.BookDetailApplier;
 import com.unifiedmedia.cms.pipeline.loaders.BookDetailLoader;
-import com.unifiedmedia.cms.pipeline.mergers.CreatorRelationMerger;
-import com.unifiedmedia.cms.pipeline.mergers.TagRelationMerger;
 import com.unifiedmedia.cms.pipeline.nodes.io.ArchiveNode;
+import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.pipeline.nodes.processing.LlmAnalyzerNode;
 import com.unifiedmedia.cms.pipeline.nodes.scraper.DoubanScraperNode;
-import com.unifiedmedia.cms.pipeline.spi.RelationMerger;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.plugin.Pf4jPluginManager;
 import com.unifiedmedia.cms.plugin.PluginController;
@@ -21,7 +19,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.nio.file.Path;
-import java.util.List;
 
 @Configuration
 public class PipelineAutoConfiguration {
@@ -36,7 +33,7 @@ public class PipelineAutoConfiguration {
     private Path resolvePluginDir() {
         Path dir;
         if (isDevMode()) {
-            dir = Path.of(System.getProperty("user.dir"), "..", "plugins").toAbsolutePath().normalize();
+            dir = Path.of(System.getProperty("user.dir"), "..", "plugins", "plugins-dist").toAbsolutePath().normalize();
         } else {
             dir = Path.of(pluginDirPath).toAbsolutePath().normalize();
         }
@@ -54,14 +51,6 @@ public class PipelineAutoConfiguration {
     // ── Loaders ──
     @Bean
     public BookDetailLoader bookDetailLoader(BookDetailRepository repo) { return new BookDetailLoader(repo); }
-
-    // ── Relations ──
-    @Bean
-    public TagRelationMerger tagRelationMerger(TagRepository repo) { return new TagRelationMerger(repo); }
-    @Bean
-    public CreatorRelationMerger creatorRelationMerger(CreatorRepository cr, AssetCreatorRepository acr) {
-        return new CreatorRelationMerger(cr, acr);
-    }
 
     // ── Appliers ──
     @Bean
@@ -86,9 +75,9 @@ public class PipelineAutoConfiguration {
     }
 
     // ── Built-in Nodes (unmigrated) ──
-    @Bean public ArchiveNode archiveNode(AssetRepository ar, AssetFileRepository afr, BookDetailRepository bdr,
-                                    List<RelationMerger> mergers, NodeRegistry r) {
-        var n = new ArchiveNode(ar, afr, bdr, mergers); r.registerBuiltIn(n); return n; }
+    @Bean public ArchiveNode archiveNode(AssetFileRepository afr, StorageAdapterRegistry adapterRegistry,
+                                    NodeRegistry r) {
+        var n = new ArchiveNode(afr, adapterRegistry); r.registerBuiltIn(n); return n; }
     @Bean public LlmAnalyzerNode llmAnalyzerNode(ObjectMapper om, OllamaChatModel ollama,
                                             OpenAiChatModel openai, NodeRegistry r) {
         var n = new LlmAnalyzerNode(om, ollama, openai); r.registerBuiltIn(n); return n; }

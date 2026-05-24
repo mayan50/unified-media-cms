@@ -33,15 +33,16 @@ public class EpubMetaParserNode extends BaseProcessingNode implements EntityData
 
     @Override
     public boolean canExecute(TaskContext context) {
-        String mime = context.getPipelineData(PipelineKeys.DETECTED_MIME_TYPE, String.class);
-        return (mime != null && mime.contains("epub"))
-                || "EPUB".equals(context.getPipelineData(PipelineKeys.DETECTED_FORMAT, String.class));
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        if (target == null) return false;
+        String mime = target.getMimeType();
+        return (mime != null && mime.contains("epub")) || target.getFormat() == MediaFormat.EPUB;
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
-        String path = context.getPipelineData(PipelineKeys.ABSOLUTE_PATH, String.class);
-        if (path == null) path = context.getPipelineData(PipelineKeys.RELATIVE_PATH, String.class);
+        String path = PipelineTaskContext.getLocalPath(context);
+        if (path == null) path = PipelineTaskContext.getFileName(context);
         Map<String, Object> metadata = new HashMap<>();
         try (var zis = new ZipInputStream(Files.newInputStream(Path.of(path)))) {
             ZipEntry entry;
@@ -54,14 +55,13 @@ public class EpubMetaParserNode extends BaseProcessingNode implements EntityData
                 zis.closeEntry();
             }
         }
-        context.setPipelineData(PipelineKeys.EPUB_METADATA, metadata);
         if (metadata.containsKey("title")) context.getAssetDraft().setTitle((String) metadata.get("title"));
         if (metadata.containsKey("creator")) {
             Object creator = metadata.get("creator");
             if (creator instanceof String s && !s.isBlank()) {
                 List<String> authors = creator instanceof List<?> l ? l.stream().map(Object::toString).toList()
                         : List.of(s);
-                setIntentIfUnlocked(context, "authors", PipelineKeys.AUTHORS, authors);
+                authors.forEach(a -> context.getAssetDraft().addCreator("作者", a));
             }
         }
         if (metadata.containsKey("description")) context.getAssetDraft().setSummary((String) metadata.get("description"));

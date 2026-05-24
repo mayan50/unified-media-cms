@@ -66,18 +66,18 @@ public class LlmAnalyzerNode extends BaseProcessingNode implements EntityDataOpe
             Object authorObj = result.get("author");
             List<String> authors = authorObj instanceof List<?> l ? l.stream().map(Object::toString).toList()
                     : List.of(s);
-            setIntentIfUnlocked(context, "authors", PipelineKeys.AUTHORS, authors);
+            authors.forEach(a -> context.getAssetDraft().addCreator("作者", a));
         }
         if (result.containsKey("tags") && result.get("tags") instanceof List<?> tagList) {
             List<String> tags = tagList.stream().map(Object::toString).toList();
-            setIntentIfUnlocked(context, "tags", PipelineKeys.TAGS, tags);
+            setIntentIfUnlocked(context, "tags", "tags", tags);
         }
         if (result.containsKey("summary") && result.get("summary") != null)
             context.getAssetDraft().setSummary((String) result.get("summary"));
         String aiTitle = context.getAssetDraft() != null ? context.getAssetDraft().getTitle() : null;
-        List<String> aiAuthorList = context.getPipelineList(PipelineKeys.AUTHORS, String.class);
+        List<String> aiAuthorList = context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of());
         String aiAuthor = (aiAuthorList != null && !aiAuthorList.isEmpty()) ? aiAuthorList.get(0) : null;
-        List<String> aiTags = context.getPipelineList(PipelineKeys.TAGS, String.class);
+        List<String> aiTags = context.getPipelineList("tags", String.class);
         context.addLog(aiTitle != null ? "ok" : "warn",
                 "LLM分析完成: 标题=" + (aiTitle != null ? aiTitle : "未识别")
                 + ", 作者=" + (aiAuthor != null ? aiAuthor : "未识别")

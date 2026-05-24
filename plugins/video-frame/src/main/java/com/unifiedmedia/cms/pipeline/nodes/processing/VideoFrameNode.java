@@ -21,16 +21,16 @@ public class VideoFrameNode extends BaseProcessingNode {
 
     @Override
     public boolean canExecute(TaskContext context) {
-        String mime = context.getPipelineData(PipelineKeys.DETECTED_MIME_TYPE, String.class);
-        return mime != null && mime.startsWith("video/");
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        return target != null && target.getMimeType() != null && target.getMimeType().startsWith("video/");
     }
 
     @Override
     public void execute(TaskContext context) {
-        String relativePath = context.getPipelineData(PipelineKeys.RELATIVE_PATH, String.class);
-        log.info("[VideoFrameNode] Extracting frames from: {}", relativePath);
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        String path = target != null ? target.getLocalPath() : "unknown";
+        log.info("[VideoFrameNode] Extracting frames from: {}", path);
         // TODO: FFmpeg integration
-        context.setPipelineData(PipelineKeys.FRAME_COUNT, 0);
-        context.addLog("warn", "视频抽帧: " + relativePath + " (FFmpeg待集成)");
+        context.addLog("warn", "视频抽帧: " + path + " (FFmpeg待集成)");
     }
 }

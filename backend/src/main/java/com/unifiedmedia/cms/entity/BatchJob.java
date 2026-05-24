@@ -31,6 +31,9 @@ public class BatchJob {
     @Builder.Default
     private String status = "PENDING";
 
+    @Column(name = "error_message", columnDefinition = "TEXT")
+    private String errorMessage;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "execution_graph", nullable = false, columnDefinition = "jsonb")
     private Map<String, Object> executionGraph;

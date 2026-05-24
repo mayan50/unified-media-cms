@@ -104,4 +104,20 @@ public class PipelineTaskContext implements TaskContext {
     public void addError(String message) {
         errors.add(message);
     }
+
+    // ── VfsFile 便捷访问（避免 getPipelineData 魔法字符串）──
+
+    public static VfsFile getTarget(TaskContext ctx) {
+        return ctx instanceof PipelineTaskContext ptc ? ptc.getTargetFile() : null;
+    }
+
+    public static String getLocalPath(TaskContext ctx) {
+        VfsFile f = getTarget(ctx);
+        return f != null ? f.getLocalPath() : null;
+    }
+
+    public static String getFileName(TaskContext ctx) {
+        VfsFile f = getTarget(ctx);
+        return f != null ? f.getFileName() : null;
+    }
 }

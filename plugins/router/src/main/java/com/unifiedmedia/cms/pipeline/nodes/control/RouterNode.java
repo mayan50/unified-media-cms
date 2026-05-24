@@ -21,15 +21,17 @@ public class RouterNode extends BaseFlowControlNode {
 
     @Override
     public boolean canExecute(TaskContext context) {
-        return context.getPipelineData(PipelineKeys.DETECTED_FORMAT, String.class) != null;
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        return target != null && target.getFormat() != null;
     }
 
     @Override
     public void execute(TaskContext context) {
         String condition = context.getPipelineData(PipelineKeys.ROUTER_CONDITION, String.class);
         if (condition == null || condition.isBlank()) {
-            String format = context.getPipelineData(PipelineKeys.DETECTED_FORMAT, String.class);
-            context.setPipelineData(PipelineKeys.ROUTER_BRANCH, "TXT".equals(format) ? "true" : "false");
+            VfsFile target = PipelineTaskContext.getTarget(context);
+            boolean isTxt = target != null && target.getFormat() == MediaFormat.TXT;
+            context.setPipelineData(PipelineKeys.ROUTER_BRANCH, isTxt ? "true" : "false");
         } else {
             boolean result = evaluateCondition(condition, context);
             context.setPipelineData(PipelineKeys.ROUTER_BRANCH, String.valueOf(result));
@@ -61,13 +63,13 @@ public class RouterNode extends BaseFlowControlNode {
     }
 
     private String resolveValue(String token, TaskContext context) {
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        if (target == null) return token;
         if ("detectedFormat".equals(token)) {
-            String v = context.getPipelineData(PipelineKeys.DETECTED_FORMAT, String.class);
-            return v != null ? v : "";
+            return target.getFormat() != null ? target.getFormat().getExtension() : "";
         }
         if ("detectedMimeType".equals(token)) {
-            String v = context.getPipelineData(PipelineKeys.DETECTED_MIME_TYPE, String.class);
-            return v != null ? v : "";
+            return target.getMimeType() != null ? target.getMimeType() : "";
         }
         return token;
     }

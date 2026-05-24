@@ -34,7 +34,7 @@ public class TaskLogManager {
     /** 写启动日志 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void saveStartLog(UUID taskId, UUID jobId, PipelineTaskContext ctx, String message) {
-        String fp = ctx.getPipelineData(PipelineKeys.ABSOLUTE_PATH, String.class);
+        String fp = PipelineTaskContext.getLocalPath(ctx);
         Task t = findOrCreateTask(jobId, fp);
         t.setAssetId(ctx.getAssetId());
         t.setStatus("RUNNING");
@@ -59,7 +59,7 @@ public class TaskLogManager {
     /** 写节点执行结果日志 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void saveNodeResults(UUID jobId, PipelineTaskContext ctx, List<NodeExecutionResult> results) {
-        String fp = ctx.getPipelineData(PipelineKeys.ABSOLUTE_PATH, String.class);
+        String fp = PipelineTaskContext.getLocalPath(ctx);
         if (fp == null || results.isEmpty()) return;
         Task t = findOrCreateTask(jobId, fp);
         for (var r : results) {
@@ -96,7 +96,7 @@ public class TaskLogManager {
     /** 写最终状态 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void saveFinalStatus(UUID jobId, PipelineTaskContext ctx) {
-        String fp = ctx.getPipelineData(PipelineKeys.ABSOLUTE_PATH, String.class);
+        String fp = PipelineTaskContext.getLocalPath(ctx);
         if (fp == null) return;
         Task t = findOrCreateTask(jobId, fp);
         t.setAssetId(ctx.getAssetId());

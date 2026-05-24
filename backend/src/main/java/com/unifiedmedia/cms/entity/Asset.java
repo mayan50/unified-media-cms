@@ -33,6 +33,12 @@ public class Asset {
     @Column(name = "cover_url", length = 2000)
     private String coverUrl;
 
+    @Column(name = "original_title", length = 255)
+    private String originalTitle;  // 原生外文名/英文名
+
+    @Column(name = "tagline", columnDefinition = "TEXT")
+    private String tagline;       // 一句话标语/经典名句
+
     @Column(columnDefinition = "TEXT")
     private String summary;
 

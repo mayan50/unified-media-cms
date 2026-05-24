@@ -77,10 +77,13 @@ public class AssetService {
         for (AssetFile file : files) {
             Map<String, Object> fileInfo = new HashMap<>();
             fileInfo.put("id", file.getId());
-            fileInfo.put("fileFormat", file.getFileFormat());
-            fileInfo.put("relativePath", file.getRelativePath());
+            fileInfo.put("fileName", file.getFileName());
+            fileInfo.put("remotePath", file.getRemotePath());
             fileInfo.put("fileSize", file.getFileSize());
-            fileInfo.put("isPrimary", file.getIsPrimary());
+            fileInfo.put("mimeType", file.getMimeType());
+            fileInfo.put("mediaFormat", file.getMediaFormat());
+            fileInfo.put("mediaCategory", file.getMediaCategory());
+            fileInfo.put("mediaDetails", file.getMediaDetails());
 
             storageNodeRepository.findById(file.getStorageNodeId()).ifPresent(node -> {
                 Map<String, Object> storageInfo = new HashMap<>();

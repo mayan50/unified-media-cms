@@ -24,9 +24,11 @@ CREATE TABLE app_settings (
 CREATE TABLE assets (
     id UUID PRIMARY KEY,
     title VARCHAR(500) NOT NULL,
-    media_type VARCHAR(50) NOT NULL,          -- BOOK, COMIC, VIDEO, UNKNOWN
+    original_title VARCHAR(255),              -- 原生外文名/英文名
+    media_type VARCHAR(50) NOT NULL,
     publish_year INTEGER,
     cover_url VARCHAR(2000),
+    tagline TEXT,                             -- 一句话标语/经典名句
     summary TEXT,
     locked_fields JSONB DEFAULT '[]'::jsonb,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -37,13 +39,18 @@ CREATE TABLE asset_files (
     id UUID PRIMARY KEY,
     asset_id UUID NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
     storage_node_id UUID NOT NULL REFERENCES storage_nodes(id) ON DELETE RESTRICT,
-    file_format VARCHAR(50) NOT NULL,          -- TXT, EPUB, PDF, MP4
-    relative_path TEXT NOT NULL,
+    remote_path VARCHAR(1024) NOT NULL,
+    file_name VARCHAR(255) NOT NULL,
     file_size BIGINT,
-    is_primary BOOLEAN DEFAULT true,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (storage_node_id, relative_path)
+    mime_type VARCHAR(100) NOT NULL,
+    media_category VARCHAR(50) NOT NULL,
+    media_format VARCHAR(50) NOT NULL,
+    media_details JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX idx_files_asset_category ON asset_files(asset_id, media_category);
+CREATE INDEX idx_files_media_details ON asset_files USING gin (media_details);
 
 -- 3. 图书详情 (1:1)
 
@@ -128,7 +135,47 @@ CREATE TABLE external_ids (
     UNIQUE (asset_id, source)
 );
 
--- 6. 管线模板
+-- 6. 通用媒体表
+
+CREATE TABLE media_tracks (
+    id UUID PRIMARY KEY,
+    asset_id UUID NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    track_index INT NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    start_time_ms BIGINT DEFAULT 0,
+    duration_ms BIGINT DEFAULT 0,
+    stream_size BIGINT DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_tracks_asset_idx ON media_tracks(asset_id, track_index);
+
+CREATE TABLE media_ratings (
+    id UUID PRIMARY KEY,
+    asset_id UUID NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    source_platform VARCHAR(50) NOT NULL,
+    rating_value NUMERIC(4,2) NOT NULL,
+    max_value NUMERIC(4,1) NOT NULL DEFAULT 10.0,
+    rating_count BIGINT DEFAULT 0,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (asset_id, source_platform)
+);
+CREATE INDEX idx_ratings_search_sort ON media_ratings(asset_id, source_platform, rating_value);
+
+CREATE TABLE media_reviews (
+    id UUID PRIMARY KEY,
+    asset_id UUID NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+    user_id UUID,
+    author VARCHAR(100) NOT NULL,
+    avatar_url VARCHAR(512),
+    rating NUMERIC(3,1),
+    content TEXT NOT NULL,
+    likes_count INT DEFAULT 0,
+    source_platform VARCHAR(50) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_reviews_asset_source ON media_reviews(asset_id, source_platform);
+
+-- 7. 管线模板
 
 CREATE TABLE templates (
     id UUID PRIMARY KEY,
@@ -140,7 +187,7 @@ CREATE TABLE templates (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 7. 批处理作业
+-- 8. 批处理作业
 
 CREATE TABLE batch_jobs (
     id UUID PRIMARY KEY,
@@ -156,7 +203,7 @@ CREATE TABLE batch_jobs (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 8. 文件任务
+-- 9. 文件任务
 
 CREATE TABLE tasks (
     id UUID PRIMARY KEY,
@@ -184,7 +231,7 @@ CREATE TABLE task_node_logs (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 9. 索引
+-- 10. 索引
 
 CREATE INDEX idx_assets_media_type ON assets(media_type);
 CREATE INDEX idx_asset_files_asset ON asset_files(asset_id);

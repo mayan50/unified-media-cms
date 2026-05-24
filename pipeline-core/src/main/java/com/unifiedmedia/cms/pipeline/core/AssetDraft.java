@@ -1,5 +1,6 @@
 package com.unifiedmedia.cms.pipeline.core;
 
+import com.unifiedmedia.cms.pipeline.payload.ChapterInfo;
 import lombok.Data;
 
 import java.util.*;
@@ -33,9 +34,20 @@ public class AssetDraft {
     /** Key = 角色（如"作者"、"译者"），Value = 名字列表 */
     private Map<String, List<String>> pendingCreators = new HashMap<>();
 
+    /** 待落库的章节/音轨/标记点 */
+    private List<ChapterInfo> pendingTracks = new ArrayList<>();
+
     // ── 快照字段：已持久化数据，供下游只读 ──
     private Set<String> currentTags = new HashSet<>();
     private Set<String> currentCategories = new HashSet<>();
+    /** Key=角色, Value=名字列表，回写自 asset_creators */
+    private Map<String, List<String>> currentCreators = new HashMap<>();
+    /** 回写自 media_tracks */
+    private List<ChapterInfo> currentTracks = new ArrayList<>();
+    /** 回写自 media_reviews */
+    private List<Map<String, Object>> currentReviews = new ArrayList<>();
+    /** 回写自 media_ratings */
+    private List<Map<String, Object>> currentRatings = new ArrayList<>();
 
     // ── 字段锁（从实体同步，节点据此判断是否允许覆盖）──
     private Set<String> lockedFields = new HashSet<>();
@@ -53,6 +65,12 @@ public class AssetDraft {
     public void addCreator(String role, String name) {
         if (role == null || name == null || name.isBlank()) return;
         this.pendingCreators.computeIfAbsent(role.trim(), k -> new ArrayList<>()).add(name.trim());
+    }
+
+    /** 添加章节/音轨到待落库列表，trackIndex 从当前 size+1 开始 */
+    public void addTrack(String title, int lineNumber) {
+        if (title == null || title.isBlank()) return;
+        this.pendingTracks.add(new ChapterInfo(title, lineNumber, 0, "TXT"));
     }
 
     // ── 字段锁查询 ──

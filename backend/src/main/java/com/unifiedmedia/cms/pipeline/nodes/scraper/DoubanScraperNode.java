@@ -50,7 +50,6 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
 
         String cookie = context.getPipelineData("cookie", String.class);
         List<ScrapeCandidate> candidates = scrapeDouban(cleanTitle, cookie);
-        context.setPipelineData(PipelineKeys.SCRAPER_CANDIDATES, candidates);
 
         if (candidates.isEmpty()) {
             context.addLog("warn", "豆瓣搜索: '" + cleanTitle + "' → 无结果或抓取失败");
@@ -69,7 +68,7 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
         throw new ArbitrationRequiredException(getNodeName(),
                 "Found " + candidates.size() + " candidates for: " + cleanTitle,
                 Map.of("aiSuggestion", Map.of("title", originalTitle,
-                        "author", context.getPipelineData(PipelineKeys.AUTHORS, String.class)),
+                        "author", context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of()).stream().findFirst().orElse(null)),
                        "candidates", candidates));
     }
 

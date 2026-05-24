@@ -76,14 +76,15 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
 
     @Override
     public boolean canExecute(TaskContext context) {
-        String format = context.getPipelineData(PipelineKeys.DETECTED_FORMAT, String.class);
-        return "TXT".equals(format) || "text/plain".equals(context.getPipelineData(PipelineKeys.DETECTED_MIME_TYPE, String.class));
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        if (target == null) return false;
+        return target.getFormat() == MediaFormat.TXT || "text/plain".equals(target.getMimeType());
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
-        String path = context.getPipelineData(PipelineKeys.ABSOLUTE_PATH, String.class);
-        if (path == null) path = context.getPipelineData(PipelineKeys.RELATIVE_PATH, String.class);
+        String path = PipelineTaskContext.getLocalPath(context);
+        if (path == null) path = PipelineTaskContext.getFileName(context);
 
         String content = FileUtil.readString(Path.of(path));
         String[] lines = content.split("\\R");
@@ -122,7 +123,7 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
             author = extractAuthorFromIntro(introText);
         }
         if (author != null && !author.isBlank()) {
-            setIntentIfUnlocked(context, "authors", PipelineKeys.AUTHORS, List.of(author));
+            context.getAssetDraft().addCreator("作者", author);
             log.info("[ChapterParserNode] Found author: {}", author);
         }
 
@@ -133,10 +134,10 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
             log.info("[ChapterParserNode] Extracted intro: {} chars", summary.length());
         }
 
-        // 6. 输出章节列表
-        context.setPipelineData(PipelineKeys.CHAPTERS, chapters);
-        context.setPipelineData(PipelineKeys.CHAPTER_COUNT, chapters.size());
-        context.setPipelineData(PipelineKeys.CHAPTER_TITLES, chapters.stream().map(ChapterInfo::title).collect(Collectors.toList()));
+        // 6. 输出章节列表到 data 总线，供 FormatConverter 消费；同时写入 draft 供同步器落库
+        for (ChapterInfo ch : chapters) {
+            context.getAssetDraft().addTrack(ch.title(), ch.lineNumber());
+        }
 
         context.addLog("ok", "读取文件: " + lines.length + " 行");
         context.addLog(chapters.isEmpty() ? "warn" : "ok", "识别到 " + chapters.size() + " 个章节");
@@ -289,7 +290,7 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
     }
 
     private Pattern buildCustomPattern(TaskContext context) {
-        String patternStr = context.getPipelineData(PipelineKeys.CUSTOM_PATTERN, String.class);
+        String patternStr = context.getPipelineData("customPattern", String.class);
         if (patternStr != null && !patternStr.isBlank()) {
             try { return Pattern.compile(patternStr.trim(), Pattern.MULTILINE); }
             catch (Exception e) { log.warn("[ChapterParserNode] Invalid custom regex: {}", e.getMessage()); }

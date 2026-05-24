@@ -28,7 +28,8 @@ public class FormatConverterNode extends BaseProcessingNode {
 
     @Override
     public boolean canExecute(TaskContext context) {
-        return "TXT".equals(context.getPipelineData(PipelineKeys.DETECTED_FORMAT, String.class));
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        return target != null && target.getFormat() == MediaFormat.TXT;
     }
 
     @Override
@@ -38,7 +39,7 @@ public class FormatConverterNode extends BaseProcessingNode {
         String title = assetTitle != null ? assetTitle : "Unknown Title";
 
         // Read authors as list
-        List<String> authors = context.getPipelineList(PipelineKeys.AUTHORS, String.class);
+        List<String> authors = context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of());
         String author = !authors.isEmpty() ? String.join(", ", authors) : "Unknown Author";
 
         // Read summary from asset
@@ -47,12 +48,12 @@ public class FormatConverterNode extends BaseProcessingNode {
             title = title + (summary.length() > 50 ? " - " + summary.substring(0, 50) : "");
         }
 
-        String path = context.getPipelineData(PipelineKeys.ABSOLUTE_PATH, String.class);
-        if (path == null) path = context.getPipelineData(PipelineKeys.RELATIVE_PATH, String.class);
+        String path = PipelineTaskContext.getLocalPath(context);
+        if (path == null) path = PipelineTaskContext.getFileName(context);
         String txtContent = FileUtil.readString(Path.of(path));
 
         // 读取章节列表
-        List<ChapterInfo> chapters = context.getPipelineList(PipelineKeys.CHAPTERS, ChapterInfo.class);
+        List<ChapterInfo> chapters = context.getAssetDraft().getCurrentTracks();
         if (chapters == null) chapters = List.of();
 
         context.addLog("ok", "读取源文本: " + txtContent.length() + " 字符");

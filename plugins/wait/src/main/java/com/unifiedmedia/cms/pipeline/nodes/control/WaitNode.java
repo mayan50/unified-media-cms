@@ -26,7 +26,7 @@ public class WaitNode extends BaseFlowControlNode {
 
     @Override
     public void execute(TaskContext context) throws InterruptedException {
-        Object delayObj = context.getPipelineData(PipelineKeys.DELAY_MS, Object.class);
+        Object delayObj = context.getPipelineData("delayMs", Object.class);
         long delayMs = 1000;
         if (delayObj instanceof Number n) delayMs = n.longValue();
         else if (delayObj instanceof String s) {

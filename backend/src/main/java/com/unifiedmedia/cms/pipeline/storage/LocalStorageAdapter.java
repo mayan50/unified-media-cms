@@ -1,8 +1,11 @@
 package com.unifiedmedia.cms.pipeline.storage;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
+
+import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -27,59 +30,83 @@ public class LocalStorageAdapter implements StorageAdapter {
     @Override
     public List<VfsFile> listFiles(StorageNode node, String targetPath) {
         Path root = resolveBasePath(node);
-        Path dir = targetPath != null && !targetPath.isBlank() ? root.resolve(targetPath) : root;
-        if (!Files.isDirectory(dir)) return List.of();
+        Path target = targetPath != null && !targetPath.isBlank() ? root.resolve(targetPath) : root;
 
+        if (!Files.exists(target)) return List.of();
+
+        // 单文件：包装成单元素列表返回
+        if (Files.isRegularFile(target)) {
+            return List.of(buildVfsFile(node, target));
+        }
+
+        // 目录：遍历
         List<VfsFile> entries = new ArrayList<>();
         try {
-            Files.walkFileTree(dir, new SimpleFileVisitor<>() {
+            Files.walkFileTree(target, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
-                    entries.add(VfsFile.builder()
-                            .storageNodeId(node.getId())
-                            .providerType("LOCAL")
-                            .remotePath(file.toAbsolutePath().toString())
-                            .fileName(dir.relativize(file).toString())
-                            .size(attrs.size())
-                            .isDirectory(false)
-                            .creationTime(attrs.creationTime().toMillis())
-                            .lastModifiedTime(attrs.lastModifiedTime().toMillis())
-                            .build());
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-                    if (!root.equals(dir)) {
-                        entries.add(VfsFile.builder()
-                                .storageNodeId(node.getId())
-                                .providerType("LOCAL")
-                                .remotePath(dir.toAbsolutePath().toString())
-                                .fileName(root.relativize(dir).toString())
-                                .isDirectory(true)
-                                .build());
-                    }
+                    if (!Files.isDirectory(file)) entries.add(buildVfsFile(node, file));
                     return FileVisitResult.CONTINUE;
                 }
             });
         } catch (IOException e) {
-            log.error("[LocalStorageAdapter] Failed to list files in {}", dir, e);
+            log.error("[LocalStorageAdapter] Failed to list files in {}", target, e);
         }
         return entries;
     }
 
+    private VfsFile buildVfsFile(StorageNode node, Path file) {
+        try {
+            String absPath = file.toRealPath().toString();
+            return VfsFile.builder()
+                    .storageNodeId(node.getId())
+                    .providerType("LOCAL")
+                    .remotePath(absPath)
+                    .localPath(absPath)
+                    .fileName(file.getFileName().toString())
+                    .size(Files.size(file))
+                    .isDirectory(false)
+                    .creationTime(Files.getLastModifiedTime(file).toMillis())
+                    .lastModifiedTime(Files.getLastModifiedTime(file).toMillis())
+                    .build();
+        } catch (IOException e) {
+            String absPath = file.toAbsolutePath().toString();
+            return VfsFile.builder()
+                    .storageNodeId(node.getId())
+                    .providerType("LOCAL")
+                    .remotePath(absPath)
+                    .localPath(absPath)
+                    .fileName(file.getFileName().toString())
+                    .isDirectory(false)
+                    .build();
+        }
+    }
+
     @Override
     public Path downloadToSandbox(StorageNode node, VfsFile file, String taskId) {
-        // 零拷贝：本地文件直接返回原始路径
-        return Path.of(file.getRemotePath());
+        // 本地文件零拷贝：localPath 就是 remotePath
+        if (file.getLocalPath() == null) file.setLocalPath(file.getRemotePath());
+        return null; // 无临时文件需清理
     }
 
     @Override
     public void uploadFromSandbox(StorageNode node, Path localSandboxFile, String targetRemotePath) {
-        // 本地文件无需上传，已在原位
+        // 本地文件无需上传
     }
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @SuppressWarnings("unchecked")
     private Path resolveBasePath(StorageNode node) {
-        return Path.of(node.getConnectionConfig() != null ? node.getConnectionConfig() : "/");
+        String config = node.getConnectionConfig();
+        if (config == null || config.isBlank()) return Path.of("/");
+        try {
+            Map<String, Object> cfg = objectMapper.readValue(config, Map.class);
+            String basePath = (String) cfg.getOrDefault("basePath", "/");
+            return Path.of(basePath);
+        } catch (Exception e) {
+            log.error("[LocalStorageAdapter] Failed to parse connectionConfig: {}", config, e);
+            return Path.of("/");
+        }
     }
 }

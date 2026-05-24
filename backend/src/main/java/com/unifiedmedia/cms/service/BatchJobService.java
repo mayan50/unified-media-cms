@@ -4,7 +4,7 @@ import com.unifiedmedia.cms.entity.*;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.engine.FileTaskLifecycleManager;
 import com.unifiedmedia.cms.pipeline.engine.PipelineGraphParser;
-import com.unifiedmedia.cms.pipeline.nodes.io.JobSourceScannerNode;
+import com.unifiedmedia.cms.pipeline.engine.JobSourceScanner;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
@@ -39,7 +39,8 @@ public class BatchJobService {
     private final Executor pipelineTaskExecutor;
     private final TransactionTemplate transactionTemplate;
     private final PipelineGraphParser graphParser;
-    private final JobSourceScannerNode sourceScanner;
+    private final JobSourceScanner sourceScanner;
+    private final StorageNodeRepository storageNodeRepository;
 
     private final Map<String, PipelineNode> nodeMap = new ConcurrentHashMap<>();
     private final Map<UUID, PipelineGraphParser.DagResult> graphCache = new ConcurrentHashMap<>();
@@ -224,23 +225,23 @@ public class BatchJobService {
         PipelineGraphParser.DagResult parsed = getOrParseGraph(jobId, job.getExecutionGraph());
         if (parsed == null || parsed.nodes().isEmpty()) {
             job.setStatus("FAILED");
+            job.setErrorMessage("执行图解析失败或为空");
             jobRepository.save(job);
             return;
         }
 
-        // 使用系统级 JobSourceScannerNode 扫描源目录
+        // 使用 JobSourceScanner 扫描源文件
         List<VfsFile> files = scanSourceFiles(job);
         if (files.isEmpty()) {
-            job.setStatus("FAILED");
+            job.setStatus("COMPLETED");
+            job.setErrorMessage("源目录未发现任何有效媒体文件");
             jobRepository.save(job);
             return;
         }
 
-        // Extract global configs
         Map<String, Object> globalConfigs = extractGlobalConfigs(job);
         Map<String, PipelineNode> nm = new HashMap<>(getNodeMap());
 
-        // Concurrent dispatch: each file runs in its own transaction via FileTaskLifecycleManager
         List<CompletableFuture<Void>> futures = new ArrayList<>();
         for (VfsFile file : files) {
             futures.add(CompletableFuture.runAsync(() -> fileTaskLifecycleManager.executeFilePipeline(jobId, file, globalConfigs, parsed.nodes(), parsed.sorted(), nm), pipelineTaskExecutor));
@@ -254,31 +255,20 @@ public class BatchJobService {
         } catch (Exception e) {
             log.error("[BatchJob] {} failed: {}", jobId, e.getMessage(), e);
             job.setStatus("FAILED");
+            job.setErrorMessage("流水线执行异常: " + e.getMessage());
             jobRepository.save(job);
         }
     }
 
-    /** 使用系统级 JobSourceScannerNode 扫描源目录 */
     private List<VfsFile> scanSourceFiles(BatchJob job) {
-        PipelineTaskContext ctx = new PipelineTaskContext(UUID.randomUUID(), null);
         String path = job.getInputPathText();
-        if (path != null) {
-            if (path.matches(".*\\.(txt|TXT|epub|EPUB|pdf|PDF|mp4|mkv)$"))
-                ctx.setPipelineData(PipelineKeys.ABSOLUTE_PATH, path);
-            else ctx.setPipelineData(PipelineKeys.SOURCE_DIRECTORY, path);
-        }
-        if (job.getInputStorageNodeId() != null)
-            ctx.setPipelineData(PipelineKeys.STORAGE_NODE_ID, job.getInputStorageNodeId());
-        if (job.getOutputPathText() != null)
-            ctx.setPipelineData(PipelineKeys.TARGET_PATH, Map.of("storage_node_id",
-                    job.getOutputStorageNodeId() != null ? job.getOutputStorageNodeId().toString() : "",
-                    "path", job.getOutputPathText()));
+        UUID sid = job.getInputStorageNodeId();
+        if (path == null || sid == null) return List.of();
 
-        try { sourceScanner.execute(ctx); } catch (Exception e) {
-            log.error("[BatchJob] Scanner failed: {}", e.getMessage(), e);
-            return List.of();
-        }
-        return ctx.getPipelineList(PipelineKeys.FILE_CANDIDATES, VfsFile.class);
+        StorageNode node = storageNodeRepository.findById(sid).orElse(null);
+        if (node == null) return List.of();
+
+        return sourceScanner.scanFiles(node, path);
     }
 
     // ==================== 工具方法 ====================

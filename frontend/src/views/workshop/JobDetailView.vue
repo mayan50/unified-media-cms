@@ -153,6 +153,8 @@ onUnmounted(() => { stompClient?.deactivate() })
               <span class="jd-meta-val">{{ fmt(job.createdAt) }}</span>
             </div>
 
+            <div v-if="job.status === 'FAILED' && job.errorMessage" class="jd-error">{{ job.errorMessage }}</div>
+
             <!-- Action buttons -->
             <div class="jd-actions">
               <v-btn icon="mdi-refresh" size="small" variant="tonal" color="primary"
@@ -300,6 +302,7 @@ onUnmounted(() => { stompClient?.deactivate() })
 .jd-meta-label { color: #909399; min-width: 56px; }
 .jd-meta-val { color: rgb(var(--v-theme-secondary)); }
 .jd-meta-val.mono { font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.jd-error { font-size: 12px; color: rgb(var(--v-theme-error)); margin-top: 8px; padding: 6px 10px; background: rgba(var(--v-theme-error), 0.08); border-radius: 6px; word-break: break-all; }
 .jd-actions { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
 
 /* Stats gauges */

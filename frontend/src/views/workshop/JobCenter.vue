@@ -111,8 +111,8 @@ async function handleStop(id: string) { try { await stopJob(id); toast.success('
 async function handleReset(id: string) { try { await resetJob(id); toast.success('已重置'); fetchJobs() } catch { toast.error('失败') } }
 function openEditDialog(j: any) {
   editTaskId.value = j.id; editTaskName.value = j.name || ''
-  editInputPath.value = j.inputPath || { storage_node_id: '', path: '' }
-  editOutputPath.value = j.outputPath || { storage_node_id: '', path: '' }
+  editInputPath.value = { storage_node_id: j.inputStorageNodeId || '', path: j.inputPathText || '' }
+  editOutputPath.value = { storage_node_id: j.outputStorageNodeId || '', path: j.outputPathText || '' }
   editDialogVisible.value = true
 }
 async function handleSaveEdit() {
@@ -167,6 +167,7 @@ const tableHeaders = [
           <span class="status-badge" :style="{ color: sc(job.status).color, background: sc(job.status).bg }">{{ sc(job.status).label }}</span>
         </div>
         <div class="job-card-meta"><span>{{ formatTime(job.createdAt) }}</span></div>
+        <div v-if="job.status === 'FAILED' && job.errorMessage" class="job-card-error" :title="job.errorMessage">{{ job.errorMessage }}</div>
         <div class="job-card-actions" @click.stop>
           <v-btn v-if="job.status !== 'RUNNING'" icon="mdi-pencil" size="x-small" variant="tonal" color="primary" @click="openEditDialog(job)" title="修改" />
           <v-btn v-if="job.status === 'PENDING' || job.status === 'QUEUED'" icon="mdi-play" size="x-small" variant="tonal" color="success" @click="handleStart(job.id)" title="执行" />
@@ -185,7 +186,7 @@ const tableHeaders = [
       <div class="page-table-wrap">
         <v-data-table :items="pagedJobs" :headers="tableHeaders" hover density="compact" @click:row="(_, row: any) => router.push(`/workshop/jobs/${row.item.id}`)">
           <template #item.name="{ item }"><span class="fw-medium">{{ item.name || '未命名作业' }}</span></template>
-          <template #item.status="{ item }"><span class="status-badge" :style="{ color: sc(item.status).color, background: sc(item.status).bg }">{{ sc(item.status).label }}</span></template>
+          <template #item.status="{ item }"><span class="status-badge" :style="{ color: sc(item.status).color, background: sc(item.status).bg }" :title="item.errorMessage || ''">{{ sc(item.status).label }}</span></template>
           <template #item.createdAt="{ item }"><span class="text-caption">{{ formatTime(item.createdAt) }}</span></template>
           <template #item.actions="{ item }">
             <div class="d-flex ga-1" @click.stop>
@@ -249,5 +250,6 @@ const tableHeaders = [
 .job-card-meta { font-size: 12px; color: rgb(var(--v-theme-secondary)); }
 .job-card-actions { display: flex; gap: 4px; justify-content: flex-end; padding-top: 6px; border-top: 1px solid rgb(var(--v-border-color)); }
 .status-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
+.job-card-error { font-size: 11px; color: rgb(var(--v-theme-error)); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-medium { font-weight: 500; }
 </style>

@@ -13,8 +13,7 @@ import java.util.*;
 /**
  * 单文件任务生命周期管理器 — 纯壳子。
  * <p>
- * 职责：构建上下文 → 写日志 → 组装执行计划 → 调 Orchestrator → 沙箱清理。
- * 动态过滤 INPUT 节点和 hiddenFromUI 节点，不硬编码任何节点名。
+ * 职责：构建上下文 → 写日志 → 组装执行计划 → 调 Orchestrator。
  */
 @Slf4j
 @Service
@@ -42,12 +41,9 @@ public class FileTaskLifecycleManager {
         } catch (Exception e) {
             log.error("[LifecycleManager] Task failed for file: {}", file.getFileName(), e);
             if (ctx != null) logManager.saveFailLog(ctx.getTaskId(), e.getMessage());
-        } finally {
-            cleanupSandbox(ctx);
         }
     }
 
-    /** 从 sortedNodeIds 组装执行计划，自动过滤 INPUT 和 hiddenFromUI 节点 */
     private List<PipelineNode> buildExecutionPlan(List<Map<String, Object>> graphNodes,
                                                    List<String> sortedNodeIds,
                                                    Map<String, PipelineNode> nodeMap) {
@@ -74,13 +70,5 @@ public class FileTaskLifecycleManager {
     private String findNodeName(List<Map<String, Object>> nodes, String id) {
         return nodes.stream().filter(n -> id.equals(n.get("id")))
                 .map(n -> (String) n.get("name")).findFirst().orElse(id);
-    }
-
-    private void cleanupSandbox(PipelineTaskContext ctx) {
-        if (ctx == null) return;
-        String path = ctx.getPipelineData("tempSandboxPath", String.class);
-        if (path != null) {
-            try { java.nio.file.Files.deleteIfExists(java.nio.file.Path.of(path)); } catch (Exception ignored) {}
-        }
     }
 }

@@ -1,0 +1,51 @@
+package com.unifiedmedia.cms.pipeline.engine;
+
+import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.MediaFormat;
+import com.unifiedmedia.cms.pipeline.core.MediaFormatSniffer;
+import com.unifiedmedia.cms.pipeline.core.VfsFile;
+import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+
+/**
+ * Job 级源文件扫描器 — 纯 Java 组件，非 PipelineNode。
+ * <p>
+ * 将物理判定（文件 vs 目录）完全下放给 {@link com.unifiedmedia.cms.pipeline.core.StorageAdapter}，
+ * 只负责调用适配器获取文件列表 + 统一格式嗅探 + 过滤 UNKNOWN。
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class JobSourceScanner {
+
+    private final StorageAdapterRegistry adapterRegistry;
+    private final MediaFormatSniffer formatSniffer;
+
+    /**
+     * 扫描源路径，返回经过深度嗅探和格式过滤的文件列表。
+     * 不关心 path 是文件还是目录 — 由底层 Adapter 物理判定。
+     */
+    public List<VfsFile> scanFiles(StorageNode storageNode, String path) {
+        var adapter = adapterRegistry.getAdapter(storageNode.getProviderType());
+        List<VfsFile> rawFiles = adapter.listFiles(storageNode, path);
+
+        List<VfsFile> result = new java.util.ArrayList<>();
+        for (VfsFile f : rawFiles) {
+            if (f.isDirectory()) continue;
+            if (f.getMimeType() == null || f.getMimeType().isBlank()) {
+                String mime = formatSniffer.probeMimeType(f, adapter);
+                f.setMimeType(mime);
+                f.setFormat(MediaFormat.fromMimeType(mime));
+            }
+            if (f.getFormat() != MediaFormat.UNKNOWN) {
+                result.add(f);
+            }
+        }
+        log.info("[JobSourceScanner] Scanned {} files ({} valid) in {}", rawFiles.size(), result.size(), path);
+        return result;
+    }
+}

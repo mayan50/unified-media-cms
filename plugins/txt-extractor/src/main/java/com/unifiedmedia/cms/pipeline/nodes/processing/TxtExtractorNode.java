@@ -25,14 +25,15 @@ public class TxtExtractorNode extends BaseProcessingNode {
 
     @Override
     public boolean canExecute(TaskContext context) {
-        return "text/plain".equals(context.getPipelineData(PipelineKeys.DETECTED_MIME_TYPE, String.class))
-                || "TXT".equals(context.getPipelineData(PipelineKeys.DETECTED_FORMAT, String.class));
+        VfsFile target = PipelineTaskContext.getTarget(context);
+        if (target == null) return false;
+        return "text/plain".equals(target.getMimeType()) || target.getFormat() == MediaFormat.TXT;
     }
 
     @Override
     public void execute(TaskContext context) throws IOException {
-        String path = context.getPipelineData(PipelineKeys.ABSOLUTE_PATH, String.class);
-        if (path == null) path = context.getPipelineData(PipelineKeys.RELATIVE_PATH, String.class);
+        String path = PipelineTaskContext.getLocalPath(context);
+        if (path == null) path = PipelineTaskContext.getFileName(context);
         String content = FileUtil.readString(Path.of(path));
         String extracted = content.length() > MAX_CHARS
                 ? content.substring(0, MAX_CHARS) : content;

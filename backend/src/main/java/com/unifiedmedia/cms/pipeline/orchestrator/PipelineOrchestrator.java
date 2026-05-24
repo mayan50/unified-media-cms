@@ -37,10 +37,6 @@ public class PipelineOrchestrator {
     private final MediaDetailDraftMapper detailDraftMapper;
     private final AssetSyncService assetSyncService;
 
-    /** 系统隐式节点：头尾夹心饼干 */
-    private final PipelineNode fetchSandboxNode;
-    private final PipelineNode sinkUploadNode;
-
     /**
      * 执行流水线节点计划。
      *
@@ -59,25 +55,16 @@ public class PipelineOrchestrator {
 
         List<NodeExecutionResult> results = new ArrayList<>();
 
-        // ── 夹心饼干：组装实际执行列表 ──
-        List<PipelineNode> actualPlan = new ArrayList<>();
-        actualPlan.add(fetchSandboxNode);         // 系统隐式头节点
-        actualPlan.addAll(executionPlan);
-        actualPlan.add(sinkUploadNode);           // 系统隐式尾节点
-
-        for (PipelineNode node : actualPlan) {
-            boolean isSystem = fetchSandboxNode == node || sinkUploadNode == node;
+        for (PipelineNode node : executionPlan) {
             String nodeName = NodeMetaReader.getNodeName(node);
 
-            if (!isSystem) {
-                injectNodeConfig(graphNodes, sortedNodeIds, nodeName, context);
-            }
+            injectNodeConfig(graphNodes, sortedNodeIds, nodeName, context);
 
             if (!node.canExecute(context)) {
                 results.add(new NodeExecutionResult(
                         nodeName, NodeMetaReader.getNodeLabel(node), "SKIPPED", 0L,
                         List.copyOf(context.drainLogs()), "Precondition not met"));
-                if (!isSystem) continue;
+                continue;
             }
 
             long start = System.currentTimeMillis();
