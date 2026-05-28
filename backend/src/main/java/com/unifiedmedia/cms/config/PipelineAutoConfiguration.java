@@ -33,7 +33,7 @@ public class PipelineAutoConfiguration {
     private Path resolvePluginDir() {
         Path dir;
         if (isDevMode()) {
-            dir = Path.of(System.getProperty("user.dir"), "..", "plugins", "plugins-dist").toAbsolutePath().normalize();
+            dir = Path.of(System.getProperty("user.dir"), "..", "plugins").toAbsolutePath().normalize();
         } else {
             dir = Path.of(pluginDirPath).toAbsolutePath().normalize();
         }

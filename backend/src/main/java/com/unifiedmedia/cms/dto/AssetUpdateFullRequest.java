@@ -9,9 +9,12 @@ import java.util.List;
 public class AssetUpdateFullRequest {
     // ── Asset fields ──
     private String title;
+    private String originalTitle;
+    private String tagline;
     private String summary;
     private String coverUrl;
     private String mediaType;
+    private Integer publishYear;
 
     // ── BookDetail fields ──
     private String subtitle;

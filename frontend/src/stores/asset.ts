@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getAssets, getAssetDetail, updateAsset } from '../api/modules'
+import { getAssets, getAssetDetail, updateAsset, updateAssetFull } from '../api/modules'
 
 export const useAssetStore = defineStore('asset', () => {
   const assets = ref<any[]>([])
@@ -33,5 +33,10 @@ export const useAssetStore = defineStore('asset', () => {
     return updated
   }
 
-  return { assets, currentAsset, loading, fetchAssets, fetchAssetDetail, updateAssetDetail }
+  async function updateAssetDetailFull(id: string, data: any) {
+    await updateAssetFull(id, data)
+    await fetchAssetDetail(id)
+  }
+
+  return { assets, currentAsset, loading, fetchAssets, fetchAssetDetail, updateAssetDetail, updateAssetDetailFull }
 })

@@ -1,0 +1,278 @@
+// Type definitions matching backend DTOs & entities
+
+export interface StorageNode {
+  id: string
+  name: string
+  providerType: string
+  connectionConfig: Record<string, unknown> | string
+  connectionConfigParsed?: Record<string, unknown>
+  isReadonly: boolean
+  createdAt: string
+}
+
+export interface StorageNodeRequest {
+  name: string
+  providerType: string
+  connectionConfig: Record<string, unknown>
+  isReadonly?: boolean
+}
+
+export interface StoragePathSpec {
+  storageNodeId: string
+  path: string
+}
+
+export interface LlmConfig {
+  provider: string
+  baseUrl: string
+  apiKeyMasked: string
+  modelName: string
+}
+
+export interface LlmConfigRequest {
+  provider: string
+  baseUrl?: string
+  apiKey?: string
+  modelName?: string
+}
+
+export interface Asset {
+  id: string
+  title: string
+  mediaType: string
+  publishYear: number | null
+  coverUrl: string | null
+  originalTitle: string | null
+  tagline: string | null
+  summary: string | null
+  lockedFields: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AssetUpdateRequest {
+  title?: string
+  summary?: string
+  publishYear?: number | null
+  coverUrl?: string
+}
+
+export interface AssetUpdateFullRequest {
+  title?: string
+  originalTitle?: string
+  tagline?: string
+  summary?: string
+  coverUrl?: string
+  mediaType?: string
+  publishYear?: number | null
+  subtitle?: string
+  publisher?: string
+  publishedDate?: string
+  language?: string
+  pages?: number | null
+  wordCount?: number | null
+  chapterCount?: number | null
+  seriesName?: string
+  seriesNumber?: number | null
+  totalBooks?: number | null
+  completionStatus?: string
+  rating?: number | null
+  tagIds?: string[]
+  categoryIds?: string[]
+  creators?: Array<{ name: string; role: string }>
+  externalIds?: Array<{ source: string; identifier: string }>
+  lockedFields?: string
+}
+
+export interface FileDetailDto {
+  id: string
+  fileName: string
+  remotePath: string
+  fileSize: number | null
+  mimeType: string | null
+  mediaFormat: string | null
+  mediaCategory: string | null
+  mediaDetails: unknown
+  storageNode: { id: string; name: string; providerType: string } | null
+}
+
+export interface AssetDetailResponse {
+  asset: Asset
+  files: FileDetailDto[]
+  bookDetail: BookDetail | null
+  creators: Array<{ id: string; name: string; role: string }>
+  tags: Array<{ id: string; name: string }>
+  categories: Array<{ id: string; name: string; mediaType: string | null }>
+  externalIds: Array<{ id: string; source: string; identifier: string; url: string | null }>
+  mediaTracks: MediaTrack[]
+  mediaReviews: MediaReview[]
+}
+
+export interface BatchJob {
+  id: string
+  name: string | null
+  templateId: string | null
+  status: string
+  errorMessage: string | null
+  executionGraph: Record<string, unknown>
+  inputStorageNodeId: string | null
+  inputPathText: string | null
+  outputStorageNodeId: string | null
+  outputPathText: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface JobSubmitRequest {
+  name?: string
+  templateId?: string
+  inputPath?: StoragePathSpec
+  outputPath?: StoragePathSpec
+}
+
+export interface JobUpdateRequest {
+  name?: string
+  inputPathText?: string | null
+  outputPathText?: string | null
+  inputStorageNodeId?: string | null
+  outputStorageNodeId?: string | null
+}
+
+export interface BatchTask {
+  id: string
+  jobId: string
+  filePath: string | null
+  assetId: string | null
+  assetTitle: string | null
+  status: string
+  lastCompletedNode: string | null
+  errorMessage: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TaskNodeLog {
+  id: string
+  taskId: string
+  nodeName: string
+  nodeLabel: string | null
+  status: string
+  startTime: string | null
+  endTime: string | null
+  durationMs: number | null
+  logOutput: string | null
+  errorMessage: string | null
+  createdAt: string
+}
+
+export interface TaskDetailResponse {
+  task: BatchTask
+  asset: { id: string; title: string } | null
+  bookDetail: BookDetail | null
+  creators: Array<{ id: string; name: string; role: string }>
+  tags: Array<{ id: string; name: string }>
+  categories: Array<{ id: string; name: string; mediaType: string }>
+  externalIds: Array<{ id: string; source: string; identifier: string }>
+  nodeLogs: TaskNodeLog[]
+}
+
+export interface BookDetail {
+  id: string
+  assetId: string
+  subtitle: string | null
+  publisher: string | null
+  publishedDate: string | null
+  language: string | null
+  pages: number | null
+  wordCount: number | null
+  chapterCount: number | null
+  seriesName: string | null
+  seriesNumber: number | null
+  totalBooks: number | null
+  completionStatus: string | null
+  rating: number | null
+}
+
+export interface Template {
+  id: string
+  name: string
+  description: string | null
+  graphPayload: Record<string, unknown> | null
+  isDefault: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TemplateRequest {
+  name: string
+  description?: string
+  graphPayload?: Record<string, unknown>
+  isDefault?: boolean
+}
+
+export interface Category {
+  id: string
+  name: string
+  mediaType: string | null
+}
+
+export interface CategoryRequest {
+  name: string
+  mediaType?: string
+}
+
+export interface Tag {
+  id: string
+  name: string
+}
+
+export interface TagRequest {
+  name: string
+}
+
+export interface PluginInfo {
+  pluginId: string
+  nodeCount: number
+  nodeNames: string[]
+  running: boolean
+  name: string | null
+  description: string | null
+  version: string | null
+}
+
+export interface MediaTrack {
+  id: string
+  assetId: string
+  trackIndex: number
+  title: string
+  startTimeMs: number | null
+  durationMs: number | null
+  streamSize: number | null
+}
+
+export interface MediaReview {
+  id: string
+  assetId: string
+  userId: string | null
+  author: string
+  avatarUrl: string | null
+  rating: number | null
+  content: string
+  likesCount: number
+  sourcePlatform: string
+}
+
+export interface AssetRecommendation {
+  id: string
+  title: string
+  coverUrl: string | null
+  mediaType: string
+}
+
+export interface PageResponse<T> {
+  items: T[]
+  total: number
+  page?: number
+  size?: number
+  nodeLabels?: Record<string, string>
+}

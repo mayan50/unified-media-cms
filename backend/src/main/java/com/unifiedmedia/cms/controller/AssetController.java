@@ -1,7 +1,10 @@
 package com.unifiedmedia.cms.controller;
 
+import com.unifiedmedia.cms.dto.AssetDetailResponse;
+import com.unifiedmedia.cms.dto.AssetRecommendation;
 import com.unifiedmedia.cms.dto.AssetUpdateFullRequest;
 import com.unifiedmedia.cms.entity.Asset;
+import com.unifiedmedia.cms.entity.AssetFile;
 import com.unifiedmedia.cms.service.AssetService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -19,32 +22,54 @@ public class AssetController {
     private final AssetService assetService;
 
     @GetMapping
-    public ResponseEntity<List<Asset>> listAssets() {
-        return ResponseEntity.ok(assetService.getAllAssets());
+    public List<Asset> list() {
+        return assetService.getAllAssets();
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Map<String, Object>> getAssetDetail(@PathVariable UUID id) {
-        return ResponseEntity.ok(assetService.getAssetDetail(id));
+    public ResponseEntity<Asset> get(@PathVariable UUID id) {
+        return assetService.getAsset(id)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/{id}/detail")
+    public ResponseEntity<AssetDetailResponse> getDetail(@PathVariable UUID id) {
+        try {
+            return ResponseEntity.ok(assetService.getAssetDetail(id));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    @GetMapping("/{id}/recommendations")
+    public ResponseEntity<List<AssetRecommendation>> getRecommendations(
+            @PathVariable UUID id,
+            @RequestParam(defaultValue = "10") int limit) {
+        try {
+            return ResponseEntity.ok(assetService.getRecommendations(id, limit));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
+    @GetMapping("/{id}/files")
+    public List<AssetFile> getFiles(@PathVariable UUID id) {
+        return assetService.getAssetFiles(id);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Asset> updateAsset(
-            @PathVariable UUID id,
-            @RequestBody Map<String, Object> request) {
-        Asset updated = assetService.updateAsset(id, request);
-        return ResponseEntity.ok(updated);
+    public Asset update(@PathVariable UUID id, @RequestBody Map<String, Object> body) {
+        return assetService.updateAsset(id, body);
     }
 
     @PutMapping("/{id}/full")
-    public ResponseEntity<Map<String, Object>> updateAssetFull(
-            @PathVariable UUID id,
-            @RequestBody AssetUpdateFullRequest request) {
-        return ResponseEntity.ok(assetService.updateAssetFull(id, request));
+    public Map<String, Object> updateFull(@PathVariable UUID id, @RequestBody AssetUpdateFullRequest body) {
+        return assetService.updateAssetFull(id, body);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteAsset(@PathVariable UUID id) {
+    public ResponseEntity<Void> delete(@PathVariable UUID id) {
         assetService.deleteAsset(id);
         return ResponseEntity.noContent().build();
     }

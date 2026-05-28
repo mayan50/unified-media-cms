@@ -14,7 +14,8 @@ export const saveLlmConfig = (data: any) => api.post('/settings/llm', data)
 
 // === Assets ===
 export const getAssets = (params?: any) => api.get('/assets', { params })
-export const getAssetDetail = (id: string) => api.get(`/assets/${id}`)
+export const getAssetDetail = (id: string) => api.get(`/assets/${id}/detail`)
+export const getAssetRecommendations = (id: string, limit = 10) => api.get(`/assets/${id}/recommendations`, { params: { limit } })
 export const updateAsset = (id: string, data: any) => api.put(`/assets/${id}`, data)
 export const updateAssetFull = (id: string, data: any) => api.put(`/assets/${id}/full`, data)
 export const deleteAsset = (id: string) => api.delete(`/assets/${id}`)

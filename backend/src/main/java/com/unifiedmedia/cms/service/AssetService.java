@@ -2,6 +2,9 @@ package com.unifiedmedia.cms.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.unifiedmedia.cms.dto.AssetDetailResponse;
+import com.unifiedmedia.cms.dto.AssetDetailResponse.*;
+import com.unifiedmedia.cms.dto.AssetRecommendation;
 import com.unifiedmedia.cms.dto.AssetUpdateFullRequest;
 import com.unifiedmedia.cms.entity.*;
 import com.unifiedmedia.cms.repository.*;
@@ -12,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -27,6 +31,8 @@ public class AssetService {
     private final AssetCreatorRepository assetCreatorRepository;
     private final CreatorRepository creatorRepository;
     private final ExternalIdRepository externalIdRepository;
+    private final MediaTrackRepository mediaTrackRepository;
+    private final MediaReviewRepository mediaReviewRepository;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -43,6 +49,54 @@ public class AssetService {
     @Transactional(readOnly = true)
     public List<AssetFile> getAssetFiles(UUID assetId) {
         return assetFileRepository.findByAssetId(assetId);
+    }
+
+    @Transactional(readOnly = true)
+    public AssetDetailResponse getAssetDetail(UUID id) {
+        Asset asset = assetRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + id));
+
+        List<AssetFile> files = assetFileRepository.findByAssetId(id);
+        List<FileDetailDto> fileList = files.stream().map(file -> {
+            StorageNodeBriefDto storageNode = storageNodeRepository.findById(file.getStorageNodeId())
+                    .map(node -> new StorageNodeBriefDto(node.getId(), node.getName(), node.getProviderType()))
+                    .orElse(null);
+            return new FileDetailDto(
+                    file.getId(), file.getFileName(), file.getRemotePath(),
+                    file.getFileSize(), file.getMimeType(), file.getMediaFormat(),
+                    file.getMediaCategory(), file.getMediaDetails(), storageNode
+            );
+        }).collect(Collectors.toList());
+
+        BookDetail bookDetail = bookDetailRepository.findByAssetId(id).orElse(null);
+
+        List<AssetCreator> assetCreators = assetCreatorRepository.findByAssetId(id);
+        List<CreatorEntry> creators = assetCreators.stream().map(ac -> {
+            String creatorName = creatorRepository.findById(ac.getCreatorId())
+                    .map(Creator::getName).orElse("Unknown");
+            return new CreatorEntry(ac.getCreatorId().toString(), creatorName, ac.getRole());
+        }).collect(Collectors.toList());
+
+        List<TagEntry> tags = asset.getTags().stream()
+                .map(t -> new TagEntry(t.getId().toString(), t.getName()))
+                .collect(Collectors.toList());
+
+        List<CategoryEntry> categories = asset.getCategories().stream()
+                .map(c -> new CategoryEntry(c.getId().toString(), c.getName(), c.getMediaType()))
+                .collect(Collectors.toList());
+
+        List<ExternalId> externalIds = externalIdRepository.findByAssetId(id);
+        List<ExternalIdEntry> externalIdEntries = externalIds.stream()
+                .map(e -> new ExternalIdEntry(e.getId().toString(), e.getSource(), e.getIdentifier(), e.getUrl()))
+                .collect(Collectors.toList());
+
+        List<MediaTrack> mediaTracks = mediaTrackRepository.findByAssetIdOrderByTrackIndexAsc(id);
+        List<MediaReview> mediaReviews = mediaReviewRepository.findByAssetIdOrderByCreatedAtDesc(id);
+
+        return new AssetDetailResponse(
+                asset, fileList, bookDetail, creators, tags, categories,
+                externalIdEntries, mediaTracks, mediaReviews
+        );
     }
 
     @Transactional
@@ -66,51 +120,18 @@ public class AssetService {
         log.info("[AssetService] Deleted asset {} and related data", id);
     }
 
-    @Transactional(readOnly = true)
-    public Map<String, Object> getAssetDetail(UUID id) {
-        Asset asset = assetRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + id));
-
-        List<AssetFile> files = assetFileRepository.findByAssetId(id);
-
-        List<Map<String, Object>> fileList = new ArrayList<>();
-        for (AssetFile file : files) {
-            Map<String, Object> fileInfo = new HashMap<>();
-            fileInfo.put("id", file.getId());
-            fileInfo.put("fileName", file.getFileName());
-            fileInfo.put("remotePath", file.getRemotePath());
-            fileInfo.put("fileSize", file.getFileSize());
-            fileInfo.put("mimeType", file.getMimeType());
-            fileInfo.put("mediaFormat", file.getMediaFormat());
-            fileInfo.put("mediaCategory", file.getMediaCategory());
-            fileInfo.put("mediaDetails", file.getMediaDetails());
-
-            storageNodeRepository.findById(file.getStorageNodeId()).ifPresent(node -> {
-                Map<String, Object> storageInfo = new HashMap<>();
-                storageInfo.put("id", node.getId());
-                storageInfo.put("name", node.getName());
-                storageInfo.put("providerType", node.getProviderType());
-                fileInfo.put("storageNode", storageInfo);
-            });
-
-            fileList.add(fileInfo);
-        }
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("asset", asset);
-        result.put("files", fileList);
-        return result;
-    }
-
     @Transactional
     public Map<String, Object> updateAssetFull(UUID assetId, AssetUpdateFullRequest req) {
         Asset asset = assetRepository.findById(assetId)
                 .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + assetId));
 
         if (req.getTitle() != null) asset.setTitle(req.getTitle());
+        if (req.getOriginalTitle() != null) asset.setOriginalTitle(req.getOriginalTitle());
+        if (req.getTagline() != null) asset.setTagline(req.getTagline());
         if (req.getSummary() != null) asset.setSummary(req.getSummary());
         if (req.getCoverUrl() != null) asset.setCoverUrl(req.getCoverUrl());
         if (req.getMediaType() != null) asset.setMediaType(req.getMediaType());
+        if (req.getPublishYear() != null) asset.setPublishYear(req.getPublishYear());
         assetRepository.save(asset);
 
         BookDetail bd = bookDetailRepository.findByAssetId(assetId)
@@ -183,6 +204,45 @@ public class AssetService {
 
         log.info("[AssetService] Full update completed for asset {}", assetId);
         return Map.of("success", true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssetRecommendation> getRecommendations(UUID assetId, int limit) {
+        Asset asset = assetRepository.findById(assetId)
+                .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + assetId));
+
+        // Collect IDs from same categories and tags, excluding the current asset
+        Set<UUID> categoryIds = asset.getCategories().stream().map(Category::getId).collect(Collectors.toSet());
+        Set<UUID> tagIds = asset.getTags().stream().map(Tag::getId).collect(Collectors.toSet());
+
+        List<Asset> candidates = assetRepository.findAll().stream()
+                .filter(a -> !a.getId().equals(assetId))
+                .filter(a -> {
+                    // Score: share at least one category or tag
+                    boolean sharesCategory = a.getCategories().stream()
+                            .anyMatch(c -> categoryIds.contains(c.getId()));
+                    boolean sharesTag = a.getTags().stream()
+                            .anyMatch(t -> tagIds.contains(t.getId()));
+                    return sharesCategory || sharesTag;
+                })
+                .sorted((a, b) -> {
+                    // Higher overlap score first
+                    int scoreA = overlapScore(a, categoryIds, tagIds);
+                    int scoreB = overlapScore(b, categoryIds, tagIds);
+                    return Integer.compare(scoreB, scoreA);
+                })
+                .limit(limit)
+                .collect(Collectors.toList());
+
+        return candidates.stream()
+                .map(a -> new AssetRecommendation(a.getId(), a.getTitle(), a.getCoverUrl(), a.getMediaType()))
+                .collect(Collectors.toList());
+    }
+
+    private int overlapScore(Asset a, Set<UUID> categoryIds, Set<UUID> tagIds) {
+        int catOverlap = (int) a.getCategories().stream().filter(c -> categoryIds.contains(c.getId())).count();
+        int tagOverlap = (int) a.getTags().stream().filter(t -> tagIds.contains(t.getId())).count();
+        return catOverlap * 2 + tagOverlap;
     }
 
     private Set<String> parseLockedFields(String lockedFieldsJson) {
