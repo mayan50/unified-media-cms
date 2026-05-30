@@ -1,0 +1,38 @@
+package com.unifiedmedia.cms.pipeline.core;
+
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Unified search result matching the asset data model.
+ * Contains source metadata plus AssetDraft and MediaDetailDraft so
+ * results can be rendered with existing UI components and applied
+ * through the Synchronizer chain without additional field mapping.
+ */
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class ScraperSearchResult {
+
+    /** Source identifier (e.g. "jjwxc", "douban") */
+    private String source;
+
+    /** External ID from the source site (e.g. douban subject ID, jjwxc book ID) */
+    private String externalId;
+
+    /** URL to the source page */
+    private String externalUrl;
+
+    /** Core asset data — title, summary, coverUrl, creators, tags, etc. */
+    private AssetDraft assetDraft;
+
+    /** Type-specific detail — BookDetailDraft for books, etc. */
+    private MediaDetailDraft detailDraft;
+
+    /** Additional source-specific data not captured by standard drafts */
+    private Map<String, String> extraData;
+}

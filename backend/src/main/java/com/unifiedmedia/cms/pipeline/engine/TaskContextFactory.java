@@ -57,6 +57,66 @@ public class TaskContextFactory {
         return ctx;
     }
 
+    /**
+     * 为 resume 场景重建上下文 — 从 Task + Asset + BookDetail 恢复，
+     * 标记 dataSource=MANUAL，设置 globalConfigs（outputPath 等）。
+     */
+    @Transactional
+    public PipelineTaskContext buildContextForResume(Task task, BatchJob job) {
+        UUID assetId = task.getAssetId();
+        if (assetId == null) {
+            log.error("[TaskContextFactory] Task {} has no assetId, cannot resume", task.getId());
+            return null;
+        }
+
+        Asset asset = assetRepository.findById(assetId).orElse(null);
+        if (asset == null) {
+            log.error("[TaskContextFactory] Asset {} not found, cannot resume", assetId);
+            return null;
+        }
+
+        // Use the original task ID for logging continuity
+        PipelineTaskContext ctx = new PipelineTaskContext(task.getId(), assetId);
+
+        // Reconstruct VfsFile from Task.filePath (local file scenario)
+        VfsFile vfsFile = VfsFile.builder()
+                .remotePath(task.getFilePath())
+                .localPath(task.getFilePath())
+                .fileName(task.getFilePath() != null ? Path.of(task.getFilePath()).getFileName().toString() : "unknown")
+                .format(MediaFormat.fromExtension(task.getFilePath()))
+                .storageNodeId(job.getInputStorageNodeId())
+                .build();
+        ctx.setTargetFile(vfsFile);
+
+        // Build drafts from current entity state
+        AssetDraft draft = assetDraftMapper.createDraftFromEntity(asset);
+        draft.setDataSource(AssetDraft.DataSource.MANUAL);  // Mark manual override
+        ctx.setAssetDraft(draft);
+
+        bookDetailRepository.findByAssetId(assetId).ifPresent(bd ->
+                ctx.setDetailDraft(mediaDetailDraftMapper.createDraftFromEntity(bd)));
+
+        // Set global configs (outputPath etc.)
+        if (job.getOutputPathText() != null) {
+            ctx.setPipelineData(PipelineKeys.TARGET_PATH, Map.of(
+                    "storage_node_id", job.getOutputStorageNodeId() != null ? job.getOutputStorageNodeId().toString() : "",
+                    "path", job.getOutputPathText()));
+        }
+        if (job.getInputStorageNodeId() != null) {
+            ctx.setPipelineData("storageNodeId", job.getInputStorageNodeId());
+        }
+        if (job.getInputPathText() != null) {
+            ctx.setPipelineData("sourceDirectory", job.getInputPathText());
+        }
+
+        // Restore manualOverride flag from Task if present
+        if (task.getManualOverride() != null && task.getManualOverride()) {
+            draft.setDataSource(AssetDraft.DataSource.MANUAL);
+        }
+
+        return ctx;
+    }
+
     private Asset findOrCreateAsset(UUID jobId, VfsFile file) {
         List<Task> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
         for (int i = tasks.size() - 1; i >= 0; i--) {

@@ -29,7 +29,10 @@ public class TaskNodeLog {
 
     @Column(nullable = false, length = 20)
     @Builder.Default
-    private String status = "PENDING";  // PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
+    private String status = "PENDING";
+
+    @Column(name = "scrape_status", length = 20)
+    private String scrapeStatus;  // PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
 
     @Column(name = "start_time")
     private LocalDateTime startTime;

@@ -29,7 +29,15 @@ public class Task {
 
     @Column(nullable = false, length = 50)
     @Builder.Default
-    private String status = "PENDING";  // PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
+    private String status = "PENDING";
+
+    @Column(name = "scrape_status", length = 20)
+    private String scrapeStatus;
+
+    @Column(columnDefinition = "TEXT")
+    private String arbitrationData;
+
+    private Boolean manualOverride = false;  // PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
 
     @Column(name = "last_completed_node", length = 100)
     private String lastCompletedNode;

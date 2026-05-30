@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getJob, getJobTasks, startJob, stopJob, resetJob, deleteJob, retryTask } from '../../api/modules'
-import { Client } from '@stomp/stompjs'
+import { usePipelineWs, type WsEvent } from '@/composables/usePipelineWs'
 const route = useRoute()
 const router = useRouter()
 const jobId = route.params.id as string
 
-let stompClient: Client | null = null
+const { connect: wsConnect } = usePipelineWs()
 
 const job = ref<any>(null)
 const tasks = ref<any[]>([])
@@ -35,6 +35,7 @@ const CFG: Record<string, { label: string; color: string }> = {
   FAILED:   { label: '失败', color: '#f06580' },
   SUCCESS:  { label: '成功', color: '#3dd68c' },
   SKIPPED:  { label: '跳过', color: '#8e92a8' },
+  PENDING_ARBITRATION: { label: '待裁决', color: '#f0a840' },
 }
 function sc(s: string) { return CFG[s] || { label: s, color: '#8e92a8' } }
 
@@ -97,34 +98,26 @@ async function doRetryTask(taskId: string) {
 }
 
 function connectWs() {
-  if (stompClient) stompClient.deactivate()
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  stompClient = new Client({
-    brokerURL: proto + '//' + location.host + '/ws',
-    reconnectDelay: 3000,
-    onConnect: () => {
-      stompClient!.subscribe('/topic/job/' + jobId, (msg) => {
-        const body = JSON.parse(msg.body)
-        if (body.type === 'logsCleared' && body.taskId) {
-          const t = tasks.value.find((x: any) => x.id === body.taskId)
-          if (t) t.lastCompletedNode = '等待重试'
-        } else if (body.type === 'nodeLog' && body.taskId) {
-          const t = tasks.value.find((x: any) => x.id === body.taskId)
-          if (t) t.lastCompletedNode = body.data.nodeLabel || body.data.nodeName
-        } else if (body.type === 'taskStatusChanged') {
-          const t = tasks.value.find((x: any) => x.id === body.taskId)
-          if (t) t.status = body.status
-        } else if (body.type === 'jobStatusChanged') {
-          if (job.value) job.value.status = body.status
-        }
-      })
-    },
+  wsConnect(`/topic/job/${jobId}`, (event: WsEvent) => {
+    if (event.type === 'nodeLog' && event.taskId) {
+      const t = tasks.value.find((x: any) => x.id === event.taskId)
+      if (t) t.lastCompletedNode = event.data?.nodeLabel || event.data?.nodeName
+    } else if (event.type === 'taskStatusChanged' && event.taskId) {
+      const t = tasks.value.find((x: any) => x.id === event.taskId)
+      if (t) t.status = event.status
+    } else if (event.type === 'jobStatusChanged') {
+      if (job.value) job.value.status = event.status
+    } else if (event.type === 'logsCleared' && event.taskId) {
+      const t = tasks.value.find((x: any) => x.id === event.taskId)
+      if (t) t.lastCompletedNode = '等待重试'
+    } else if (event.type === 'scrapeStatusChanged' && event.taskId) {
+      const t = tasks.value.find((x: any) => x.id === event.taskId)
+      if (t) t.scrapeStatus = event.scrapeStatus
+    }
   })
-  stompClient.activate()
 }
 
 onMounted(async () => { await loadData(); connectWs() })
-onUnmounted(() => { stompClient?.deactivate() })
 </script>
 
 <template>
@@ -166,7 +159,7 @@ onUnmounted(() => { stompClient?.deactivate() })
                 @click="doAction('stop', () => stopJob(jobId))" />
               <v-btn icon="mdi-delete" size="small" variant="tonal" color="error"
                 :loading="actionLoading === 'delete'"
-                @click="doAction('delete', () => deleteJob(jobId, false, false))" />
+                @click="doAction('delete', () => deleteJob(jobId, { deleteAssets: false, deleteSourceFiles: false }))" />
               <span class="stb" :style="{ background: sc(job.status).color }">{{ sc(job.status).label }}</span>
             </div>
           </div>
@@ -243,6 +236,7 @@ onUnmounted(() => { stompClient?.deactivate() })
                 <tr v-for="t in filteredTasks" :key="t.id" class="jd-tr">
                   <td>
                     <span class="stb" :style="{ background: sc(t.status).color }">{{ sc(t.status).label }}</span>
+                    <span v-if="t.scrapeStatus && t.scrapeStatus !== 'PENDING'" class="stb scrape-status">{{ t.scrapeStatus }}</span>
                   </td>
                   <td>
                     <a class="jd-task-link" @click="router.push(`/workshop/tasks/${t.id}`)">
@@ -252,7 +246,9 @@ onUnmounted(() => { stompClient?.deactivate() })
                   <td class="text-caption text-disabled">{{ nodeLabel(t.lastCompletedNode) || '未开始' }}</td>
                   <td class="text-caption text-disabled">{{ fmtShort(t.updatedAt) || fmtShort(t.createdAt) }}</td>
                   <td>
-                    <v-btn v-if="t.status === 'FAILED'" icon="mdi-refresh" size="x-small" variant="text" color="warning"
+                    <v-btn v-if="t.status === 'PENDING_ARBITRATION'" icon="mdi-gavel" size="x-small" variant="text" color="warning"
+                      @click="router.push(`/workshop/tasks/${t.id}`)" />
+                    <v-btn v-else-if="t.status === 'FAILED'" icon="mdi-refresh" size="x-small" variant="text" color="warning"
                       :loading="actionLoading === 'retry-' + t.id"
                       @click="doRetryTask(t.id)" />
                     <v-btn v-else icon="mdi-dots-vertical" size="x-small" variant="text"
@@ -331,4 +327,5 @@ onUnmounted(() => { stompClient?.deactivate() })
 
 /* Status badge */
 .stb { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: #fff; white-space: nowrap; }
+.stb.scrape-status { background: rgba(240,168,64,.2); color: #f0a840; font-size: 9px; margin-left: 4px; }
 </style>

@@ -18,4 +18,7 @@ public interface PipelineEventListener {
 
     /** 领域事件：任务的历史日志在数据库中被清空 */
     default void onNodeLogsCleared(UUID taskId, UUID jobId) {}
+
+    /** 刮削数据状态变更（NO_DATA / SINGLE_RESULT / MULTI_RESULT / ARBITRATION_RESOLVED） */
+    default void onScrapeStatusChanged(UUID taskId, UUID jobId, String scrapeStatus) {}
 }

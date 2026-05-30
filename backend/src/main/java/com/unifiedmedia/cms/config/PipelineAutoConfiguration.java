@@ -11,6 +11,7 @@ import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.plugin.Pf4jPluginManager;
 import com.unifiedmedia.cms.plugin.PluginController;
 import com.unifiedmedia.cms.plugin.PluginWatcherService;
+import com.unifiedmedia.cms.plugin.SearchProviderRegistry;
 import com.unifiedmedia.cms.repository.*;
 import org.springframework.ai.ollama.OllamaChatModel;
 import org.springframework.ai.openai.OpenAiChatModel;
@@ -47,6 +48,9 @@ public class PipelineAutoConfiguration {
     @Bean
     public NodeRegistry nodeRegistry() { return new NodeRegistry(); }
 
+    @Bean
+    public SearchProviderRegistry searchProviderRegistry() { return new SearchProviderRegistry(); }
+
 
     // ── Loaders ──
     @Bean
@@ -58,8 +62,9 @@ public class PipelineAutoConfiguration {
 
     // ── PF4J Plugin Manager ──
     @Bean
-    public Pf4jPluginManager pf4jPluginManager(NodeRegistry registry) {
+    public Pf4jPluginManager pf4jPluginManager(NodeRegistry registry, SearchProviderRegistry searchProviderRegistry) {
         Pf4jPluginManager pm = new Pf4jPluginManager(resolvePluginDir(), registry);
+        pm.setSearchProviderRegistry(searchProviderRegistry);
         pm.loadAllPlugins();
         return pm;
     }

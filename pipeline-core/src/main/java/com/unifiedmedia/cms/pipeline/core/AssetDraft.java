@@ -37,6 +37,20 @@ public class AssetDraft {
     /** 待落库的章节/音轨/标记点 */
     private List<ChapterInfo> pendingTracks = new ArrayList<>();
 
+    /** 待落库的评论 (Map keys: author, avatarUrl, rating, content, sourcePlatform) */
+    private List<Map<String, Object>> pendingReviews = new ArrayList<>();
+
+    public void addReview(String author, String avatarUrl, Integer rating,
+                          String content, String sourcePlatform) {
+        Map<String, Object> review = new LinkedHashMap<>();
+        review.put("author", author);
+        review.put("avatarUrl", avatarUrl);
+        review.put("rating", rating);
+        review.put("content", content);
+        review.put("sourcePlatform", sourcePlatform);
+        pendingReviews.add(review);
+    }
+
     // ── 快照字段：已持久化数据，供下游只读 ──
     private Set<String> currentTags = new HashSet<>();
     private Set<String> currentCategories = new HashSet<>();
@@ -51,6 +65,19 @@ public class AssetDraft {
 
     // ── 字段锁（从实体同步，节点据此判断是否允许覆盖）──
     private Set<String> lockedFields = new HashSet<>();
+
+    // ── 数据来源标记 ──
+    private DataSource dataSource = DataSource.PIPELINE;
+
+    /** Whether this draft was populated by manual search (not automated pipeline). */
+    public boolean isManualOverride() {
+        return dataSource == DataSource.MANUAL;
+    }
+
+    public enum DataSource {
+        PIPELINE,
+        MANUAL
+    }
 
     // ── 影子字段操作方法 ──
 

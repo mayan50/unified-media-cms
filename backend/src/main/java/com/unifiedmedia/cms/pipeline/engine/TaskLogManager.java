@@ -74,6 +74,7 @@ public class TaskLogManager {
             TaskNodeLog nodeLog = TaskNodeLog.builder()
                     .taskId(t.getId()).nodeName(r.nodeName()).nodeLabel(r.nodeLabel())
                     .status(r.status()).durationMs(r.durationMs()).logOutput(logOutput)
+                    .scrapeStatus(r.scrapeStatus() != null ? r.scrapeStatus().name() : null)
                     .startTime(java.time.LocalDateTime.now().minus(r.durationMs(), java.time.temporal.ChronoUnit.MILLIS))
                     .endTime(java.time.LocalDateTime.now()).errorMessage(r.errorMessage()).build();
             taskNodeLogRepository.save(nodeLog);
@@ -89,7 +90,29 @@ public class TaskLogManager {
         }
         var last = results.get(results.size() - 1);
         if ("SUCCESS".equals(last.status())) t.setLastCompletedNode(last.nodeName());
-        t.setStatus(results.stream().anyMatch(r -> "FAILED".equals(r.status())) ? "FAILED" : "SUCCESS");
+
+        // Determine task status
+        boolean hasFailed = results.stream().anyMatch(r -> "FAILED".equals(r.status()));
+        boolean hasArbitration = results.stream().anyMatch(r -> "PENDING_ARBITRATION".equals(r.status()));
+        if (hasFailed) {
+            t.setStatus("FAILED");
+        } else if (hasArbitration) {
+            t.setStatus("PENDING_ARBITRATION");
+        } else {
+            t.setStatus("SUCCESS");
+        }
+
+        // Aggregate scrapeStatus from results
+        results.stream()
+                .filter(r -> r.scrapeStatus() != null)
+                .reduce((first, last2) -> last2)
+                .ifPresent(r -> {
+                    t.setScrapeStatus(r.scrapeStatus().name());
+                    for (var listener : eventListeners) {
+                        listener.onScrapeStatusChanged(t.getId(), jobId, r.scrapeStatus().name());
+                    }
+                });
+
         taskRepository.save(t);
     }
 

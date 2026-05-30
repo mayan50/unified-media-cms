@@ -63,3 +63,10 @@ export const deleteTag = (id: string) => api.delete(`/tags/${id}`)
 // === Languages & Creators ===
 export const getLanguages = () => api.get('/languages')
 export const getCreators = (params?: any) => api.get('/creators', { params })
+
+// === Scrape ===
+export const scrapeSearch = (body: any) => api.post('/scrape/search', body)
+export const scrapeSources = (mediaType: string = 'Book') => api.get('/scrape/sources', { params: { mediaType } })
+export const scrapeApply = (assetId: string, taskId: string, result: any) => api.post('/scrape/apply', { assetId, taskId, result })
+export const scrapeResume = (taskId: string) => api.post(`/scrape/tasks/${taskId}/resume`)
+export const scrapeCandidates = (taskId: string) => api.get(`/scrape/tasks/${taskId}/candidates`)

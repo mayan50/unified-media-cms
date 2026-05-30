@@ -11,4 +11,5 @@ import java.util.UUID;
 public interface CategoryRepository extends JpaRepository<Category, UUID> {
     Optional<Category> findByNameAndMediaType(String name, String mediaType);
     List<Category> findByNameIn(Collection<String> names);
+List<Category> findAllByName(String name);
 }

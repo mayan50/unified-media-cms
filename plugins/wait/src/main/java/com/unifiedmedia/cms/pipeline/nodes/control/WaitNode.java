@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.nodes.control;
 
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
+import org.pf4j.Extension;
 
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.payload.*;
@@ -9,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.List;
 
 @Slf4j
+@Extension
 @NodeDef(name = "WaitNode", label = "延时等待", icon = "⏳", type = NodeType.FLOW_CONTROL)
 public class WaitNode extends BaseFlowControlNode {
 

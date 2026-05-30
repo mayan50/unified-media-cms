@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.nodes.processing;
 
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
+import org.pf4j.Extension;
 
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
@@ -13,6 +14,7 @@ import java.util.List;
  * 通用元数据应用节点 — 读取仲裁后的 ScrapeCandidate，将结果写入 AssetDraft。
  */
 @Slf4j
+@Extension
 @NodeDef(name = "MetadataApplyNode", label = "元数据应用", icon = "📋", type = NodeType.PROCESSING)
 public class MetadataApplyNode extends BaseProcessingNode implements EntityDataOperator {
 

@@ -1,13 +1,29 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getTaskDetail, getJob, getJobTasks, retryTask, deleteTask, updateAssetFull, getLanguages, getCreators, getCategories, getTags, createTag, createCategory } from '../../api/modules'
+import { scrapeSearch, scrapeSources, scrapeApply, scrapeResume, scrapeCandidates } from '../../api/modules'
 import NodeLogTimeline, { type NodeLogEntry } from '../../components/NodeLogTimeline.vue'
-import { Client } from '@stomp/stompjs'
+import { usePipelineWs, type WsEvent } from '@/composables/usePipelineWs'
 const route = useRoute()
 const router = useRouter()
 const id = route.params.id as string
-let stompClient: Client | null = null
+const { connect: wsConnect, disconnect: wsDisconnect } = usePipelineWs()
+
+// === Scrape search state ===
+const showSearchPanel = ref(false)
+const searchSources = ref<any[]>([])
+const selectedSource = ref('')
+const searchForm = ref<Record<string, string>>({})
+const searchFields = ref<any[]>([])
+const searchResults = ref<any[]>([])
+const searchLoading = ref(false)
+const searchError = ref('')
+
+// === Arbitration state ===
+const showArbitrationPanel = ref(false)
+const arbitrationCandidates = ref<any[]>([])
+const arbitrationLoading = ref(false)
 
 const task = ref<any>(null)
 const asset = ref<any>(null)
@@ -204,12 +220,147 @@ async function doDelete() {
   } catch { showToast('删除失败', 'error'); deleting.value = false }
 }
 
+// ========== Search Panel ==========
+
+async function openSearchPanel() {
+  showSearchPanel.value = true
+  searchResults.value = []
+  searchError.value = ''
+  if (searchSources.value.length === 0) {
+    try {
+      const { data } = await scrapeSources('Book')
+      searchSources.value = data || []
+    } catch { searchSources.value = [] }
+  }
+  if (searchSources.value.length > 0 && !selectedSource.value) {
+    selectSearchSource(searchSources.value[0].source)
+  }
+  // Pre-fill title from asset
+  if (asset.value?.title) {
+    searchForm.value.title = asset.value.title
+  }
+  // Pre-fill author from creators
+  const authorStr = creators.value
+    .filter((c: any) => !c.role || c.role === '作者')
+    .map((c: any) => c.name).join(' ')
+  if (authorStr) {
+    searchForm.value.author = authorStr
+  }
+}
+
+function selectSearchSource(source: string) {
+  selectedSource.value = source
+  const src = searchSources.value.find((s: any) => s.source === source)
+  searchFields.value = src?.searchFields || []
+  // Reset form with defaults
+  const newForm: Record<string, string> = {}
+  for (const f of searchFields.value) {
+    newForm[f.key] = searchForm.value[f.key] || ''
+  }
+  // Keep pre-filled values
+  if (asset.value?.title && newForm.title === undefined) newForm.title = asset.value.title
+  searchForm.value = newForm
+}
+
+async function doSearch() {
+  if (!selectedSource.value) return
+  searchLoading.value = true
+  searchError.value = ''
+  searchResults.value = []
+  try {
+    const { data } = await scrapeSearch({
+      source: selectedSource.value,
+      mediaType: 'Book',
+      ...searchForm.value,
+    })
+    searchResults.value = data || []
+    if (searchResults.value.length === 0) {
+      searchError.value = '未找到结果'
+    }
+  } catch (e: any) {
+    searchError.value = e?.response?.data?.error || '搜索失败'
+  } finally {
+    searchLoading.value = false
+  }
+}
+
+async function applySearchResult(result: any) {
+  if (!task.value?.assetId) return
+  try {
+    await scrapeApply(task.value.assetId, task.value.id, result)
+    showToast('搜索结果已应用')
+    showSearchPanel.value = false
+    // Reload task detail
+    const { data } = await getTaskDetail(id)
+    task.value = data.task; asset.value = data.asset; bookDetail.value = data.bookDetail
+    creators.value = data.creators || []; externalIds.value = data.externalIds || []
+    currentTags.value = (data.tags || []).map((t: any) => t.name)
+    currentCategories.value = (data.categories || []).map((c: any) => c.name)
+    nodeLogs.value = data.nodeLogs || []
+    // If task needs resume (downstream DataWriterNode), trigger it
+    if (task.value.status === 'PENDING_ARBITRATION' || task.value.lastCompletedNode) {
+      await doResume()
+    }
+  } catch {
+    showToast('应用失败', 'error')
+  }
+}
+
+// ========== Arbitration Panel ==========
+
+async function loadArbitrationCandidates() {
+  if (!task.value?.id) return
+  arbitrationLoading.value = true
+  try {
+    const { data } = await scrapeCandidates(task.value.id)
+    arbitrationCandidates.value = Array.isArray(data) ? data : data?.candidates || []
+  } catch {
+    arbitrationCandidates.value = []
+  } finally {
+    arbitrationLoading.value = false
+  }
+}
+
+async function selectArbitrationCandidate(candidate: any) {
+  if (!task.value?.assetId) return
+  try {
+    // Convert candidate to ScraperSearchResult format and apply
+    const result = candidate.result || candidate
+    await scrapeApply(task.value.assetId, task.value.id, result)
+    showToast('已选择候选结果')
+    showArbitrationPanel.value = false
+    // Resume the task
+    await doResume()
+  } catch {
+    showToast('选择失败', 'error')
+  }
+}
+
+async function doResume() {
+  if (!task.value?.id) return
+  try {
+    await scrapeResume(task.value.id)
+    showToast('任务已恢复执行')
+  } catch {
+    showToast('恢复失败', 'error')
+  }
+}
+
+// Watch for PENDING_ARBITRATION status → auto-show arbitration panel
+watch(() => task.value?.scrapeStatus, (val) => {
+  if (val === 'MULTI_RESULT' && task.value?.status === 'PENDING_ARBITRATION') {
+    loadArbitrationCandidates()
+    showArbitrationPanel.value = true
+  }
+})
+
 const taskStatusCfg: Record<string, { label: string; color: string }> = {
   PENDING:  { label: '待执行', color: '#8e92a8' },
   RUNNING:  { label: '执行中', color: '#5b8def' },
   SUCCESS:  { label: '成功', color: '#3dd68c' },
   FAILED:   { label: '失败', color: '#f06580' },
   SKIPPED:  { label: '跳过', color: '#8e92a8' },
+  PENDING_ARBITRATION: { label: '待裁决', color: '#f0a840' },
 }
 function sts(s: string) { return taskStatusCfg[s] || { label: s, color: '#8e92a8' } }
 function fmt(d: string) { if (!d) return '-'; return new Date(d).toLocaleString('zh-CN') }
@@ -297,6 +448,12 @@ onMounted(async () => {
         relatedTasks.value = (tasksRes.data?.items || []).filter((t: any) => t.id !== id)
       } catch { /* optional */ }
     }
+
+    // Auto-show arbitration panel if needed
+    if (data.task?.scrapeStatus === 'MULTI_RESULT' && data.task?.status === 'PENDING_ARBITRATION') {
+      loadArbitrationCandidates()
+      showArbitrationPanel.value = true
+    }
   } catch (e: any) {
     err.value = e?.response?.status === 404 ? '任务不存在' : e?.message || '加载失败'
   } finally { loading.value = false }
@@ -304,31 +461,21 @@ onMounted(async () => {
 })
 
 function connectWs() {
-  if (stompClient) stompClient.deactivate()
-  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  stompClient = new Client({
-    brokerURL: proto + '//' + location.host + '/ws',
-    reconnectDelay: 3000,
-    onConnect: () => {
-      stompClient!.subscribe('/topic/task/' + id, (msg) => {
-        const body = JSON.parse(msg.body)
-        if (body.type === 'logsCleared') {
-          nodeLogs.value = []
-        } else if (body.type === 'nodeLog' && body.data) {
-          const log = body.data as NodeLogEntry
-          if (!nodeLogs.value.some(l => l.id === log.id)) {
-            nodeLogs.value.push(log)
-          }
-        } else if (body.type === 'statusChanged') {
-          if (task.value) task.value.status = body.status
-        }
-      })
-    },
+  wsConnect(`/topic/task/${id}`, (event: WsEvent) => {
+    if (event.type === 'logsCleared') {
+      nodeLogs.value = []
+    } else if (event.type === 'nodeLog' && event.data) {
+      const log = event.data as NodeLogEntry
+      if (!nodeLogs.value.some(l => l.id === log.id)) {
+        nodeLogs.value.push(log)
+      }
+    } else if (event.type === 'statusChanged') {
+      if (task.value) task.value.status = event.status
+    } else if (event.type === 'scrapeStatusChanged') {
+      if (task.value) task.value.scrapeStatus = event.scrapeStatus
+    }
   })
-  stompClient.activate()
 }
-
-onUnmounted(() => { stompClient?.deactivate() })
 </script>
 
 <template>
@@ -365,11 +512,17 @@ onUnmounted(() => { stompClient?.deactivate() })
           <div class="rd-actions">
             <v-btn icon="mdi-pencil" size="small" variant="tonal" color="primary"
               :disabled="!task.assetId" @click="openEditDialog" />
+            <v-btn icon="mdi-magnify" size="small" variant="tonal" color="info"
+              :disabled="!task.assetId" @click="openSearchPanel" />
+            <v-btn v-if="task.status === 'PENDING_ARBITRATION'" icon="mdi-gavel" size="small" variant="tonal" color="warning"
+              @click="showArbitrationPanel = true" />
             <v-btn icon="mdi-refresh" size="small" variant="tonal" color="warning"
               :disabled="task.status === 'RUNNING'" :loading="retrying" @click="doRetry" />
             <v-btn icon="mdi-delete" size="small" variant="tonal" color="error"
               :loading="deleting" @click="deleteDialog = true" />
             <span class="stb" :style="{ background: sts(task.status).color }">{{ sts(task.status).label }}</span>
+            <span v-if="task.scrapeStatus && task.scrapeStatus !== 'PENDING'" class="stb scrape-status"
+              :class="task.scrapeStatus">{{ task.scrapeStatus }}</span>
           </div>
 
           <!-- Metadata row -->
@@ -513,6 +666,92 @@ onUnmounted(() => { stompClient?.deactivate() })
       </v-card>
     </v-dialog>
 
+    <!-- Search Panel Dialog -->
+    <v-dialog v-model="showSearchPanel" max-width="640" scrollable>
+      <v-card>
+        <v-card-title>
+          <v-icon icon="mdi-magnify" class="mr-2" />搜索元数据
+        </v-card-title>
+        <v-card-text class="pa-4">
+          <!-- Source selector -->
+          <v-select v-model="selectedSource" :items="searchSources.map((s: any) => ({ title: s.label, value: s.source }))"
+            label="搜索源" density="compact" hide-details class="mb-4"
+            @update:model-value="selectSearchSource($event)" />
+
+          <!-- Dynamic search form -->
+          <div v-for="field in searchFields" :key="field.key" class="mb-3">
+            <v-text-field v-model="searchForm[field.key]" :label="field.label"
+              :placeholder="field.placeholder" :required="field.required"
+              density="compact" hide-details />
+          </div>
+
+          <v-btn color="primary" block :loading="searchLoading" @click="doSearch"
+            :disabled="!selectedSource" class="mb-4">
+            <v-icon icon="mdi-magnify" class="mr-1" />搜索
+          </v-btn>
+
+          <div v-if="searchError" class="text-center text-error text-caption mb-3">{{ searchError }}</div>
+
+          <!-- Search results -->
+          <div v-if="searchResults.length" class="search-results">
+            <div v-for="(r, idx) in searchResults" :key="idx" class="search-result-card" @click="applySearchResult(r)">
+              <div class="search-result-info">
+                <div class="search-result-title">{{ r.assetDraft?.title || r.title || '-' }}</div>
+                <div v-if="r.assetDraft?.summary" class="search-result-summary">{{ r.assetDraft.summary.substring(0, 100) }}{{ r.assetDraft.summary.length > 100 ? '...' : '' }}</div>
+                <div class="search-result-meta">
+                  <span v-if="r.source" class="search-result-source">{{ r.source }}</span>
+                  <span v-if="r.externalId" class="search-result-extid">ID: {{ r.externalId }}</span>
+                </div>
+                <div v-if="r.assetDraft?.pendingTagNames?.length" class="search-result-tags">
+                  <span v-for="tag in [...r.assetDraft.pendingTagNames].slice(0, 5)" :key="tag" class="search-result-tag">{{ tag }}</span>
+                </div>
+              </div>
+              <v-btn size="small" variant="tonal" color="primary" @click.stop="applySearchResult(r)">应用</v-btn>
+            </div>
+          </div>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="showSearchPanel = false">关闭</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- Arbitration Panel Dialog -->
+    <v-dialog v-model="showArbitrationPanel" max-width="720" scrollable>
+      <v-card>
+        <v-card-title>
+          <v-icon icon="mdi-gavel" class="mr-2" />选择搜索结果
+          <span class="text-caption text-disabled ml-2">找到多个匹配，请选择正确的结果</span>
+        </v-card-title>
+        <v-card-text class="pa-4">
+          <v-progress-linear v-if="arbitrationLoading" indeterminate color="primary" class="mb-3" />
+
+          <div v-if="arbitrationCandidates.length === 0 && !arbitrationLoading" class="text-center text-disabled py-6">
+            暂无候选数据
+          </div>
+
+          <div v-for="(c, idx) in arbitrationCandidates" :key="idx" class="search-result-card">
+            <div class="search-result-info">
+              <div class="search-result-title">{{ c.title || c.assetDraft?.title || '-' }}</div>
+              <div v-if="c.summary || c.assetDraft?.summary" class="search-result-summary">
+                {{ (c.summary || c.assetDraft?.summary || '').substring(0, 120) }}...
+              </div>
+              <div class="search-result-meta">
+                <span v-if="c.source" class="search-result-source">{{ c.source }}</span>
+              </div>
+            </div>
+            <v-btn size="small" variant="tonal" color="success" @click="selectArbitrationCandidate(c)">选择</v-btn>
+          </div>
+        </v-card-text>
+        <v-card-actions>
+          <v-btn variant="text" @click="showArbitrationPanel = false">跳过</v-btn>
+          <v-spacer />
+          <v-btn variant="text" @click="showArbitrationPanel = false">关闭</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
     <!-- Delete Dialog -->
     <v-dialog v-model="deleteDialog" max-width="420">
       <v-card>
@@ -621,6 +860,24 @@ onUnmounted(() => { stompClient?.deactivate() })
 
 /* Status badge */
 .stb { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: #fff; }
+.stb.scrape-status { background: rgba(240,168,64,.2); color: #f0a840; font-size: 10px; margin-left: 4px; }
+
+/* ====== Search results ====== */
+.search-results { display: flex; flex-direction: column; gap: 8px; }
+.search-result-card {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px; border: 1px solid rgb(var(--v-border-color)); border-radius: 8px;
+  cursor: pointer; transition: background .15s, border-color .15s;
+}
+.search-result-card:hover { background: rgb(var(--v-theme-surface-variant)); border-color: rgb(var(--v-theme-primary)); }
+.search-result-info { flex: 1; min-width: 0; }
+.search-result-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.search-result-summary { font-size: 12px; color: rgb(var(--v-theme-secondary)); margin-bottom: 6px; line-height: 1.4; }
+.search-result-meta { display: flex; gap: 8px; margin-bottom: 4px; }
+.search-result-source { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: rgba(124,92,252,.12); color: rgb(var(--v-theme-primary)); }
+.search-result-extid { font-size: 11px; color: rgb(var(--v-theme-secondary)); }
+.search-result-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.search-result-tag { font-size: 10px; padding: 1px 6px; border-radius: 3px; background: rgb(var(--v-theme-surface-variant)); color: rgb(var(--v-theme-secondary)); }
 
 /* Toast */
 .rd-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 10px 24px; border-radius: 8px; font-size: 13px; font-weight: 500; z-index: 9999; color: #fff; }

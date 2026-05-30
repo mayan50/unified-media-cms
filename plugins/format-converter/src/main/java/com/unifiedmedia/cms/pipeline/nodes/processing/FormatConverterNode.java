@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.nodes.processing;
 
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
+import org.pf4j.Extension;
 
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.payload.*;
@@ -16,6 +17,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 @Slf4j
+@Extension
 @NodeDef(name = "FormatConverterNode", label = "TXT→EPUB", icon = "🔄", type = NodeType.PROCESSING)
 public class FormatConverterNode extends BaseProcessingNode {
 

@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.nodes.processing;
 
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
+import org.pf4j.Extension;
 
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.payload.*;
@@ -11,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 @Slf4j
+@Extension
 @NodeDef(name = "TxtExtractorNode", label = "TXT 采样", icon = "📄", type = NodeType.PROCESSING)
 public class TxtExtractorNode extends BaseProcessingNode {
 

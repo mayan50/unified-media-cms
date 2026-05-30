@@ -1,5 +1,7 @@
 package com.unifiedmedia.cms.pipeline.payload;
 
+import com.unifiedmedia.cms.pipeline.core.ScrapeStatus;
+
 import java.util.List;
 
 /**
@@ -11,5 +13,11 @@ public record NodeExecutionResult(
     String status,
     long durationMs,
     List<String> logs,
-    String errorMessage
-) {}
+    String errorMessage,
+    ScrapeStatus scrapeStatus
+) {
+    public NodeExecutionResult(String nodeName, String nodeLabel, String status,
+                               long durationMs, List<String> logs, String errorMessage) {
+        this(nodeName, nodeLabel, status, durationMs, logs, errorMessage, null);
+    }
+}

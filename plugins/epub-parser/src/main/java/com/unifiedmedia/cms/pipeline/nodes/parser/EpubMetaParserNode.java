@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.nodes.parser;
 
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
+import org.pf4j.Extension;
 
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.payload.*;
@@ -16,6 +17,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 @Slf4j
+@Extension
 @NodeDef(name = "EpubMetaParserNode", label = "EPUB 解析", icon = "📖", type = NodeType.PROCESSING)
 public class EpubMetaParserNode extends BaseProcessingNode implements EntityDataOperator {
 

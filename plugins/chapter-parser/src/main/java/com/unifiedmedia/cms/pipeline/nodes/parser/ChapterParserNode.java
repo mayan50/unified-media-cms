@@ -2,6 +2,7 @@ package com.unifiedmedia.cms.pipeline.nodes.parser;
 
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
 
+import org.pf4j.Extension;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.payload.*;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +22,7 @@ import java.util.stream.Collectors;
  * 4. 完整章节目录（支持 20+ 种章节格式）
  */
 @Slf4j
+@Extension
 @NodeDef(name = "ChapterParserNode", label = "章节解析", icon = "📑", type = NodeType.PROCESSING)
 public class ChapterParserNode extends BaseProcessingNode implements EntityDataOperator {
 

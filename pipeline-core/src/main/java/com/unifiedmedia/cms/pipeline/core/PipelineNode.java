@@ -1,16 +1,21 @@
 package com.unifiedmedia.cms.pipeline.core;
 
+import org.pf4j.ExtensionPoint;
+
 import java.util.List;
 
 /**
  * 管道节点统一接口 — 仅保留执行契约与动态配置结构。
+ * <p>
+ * 继承 {@link ExtensionPoint} 以支持 PF4J 插件系统的标准扩展发现机制。
+ * 插件中标注 {@code @Extension} 的实现类会被 PF4J 自动发现并注册。
  * <p>
  * 静态元数据（名称、图标、类型等）统一通过 {@link com.unifiedmedia.cms.pipeline.core.annotation.NodeDef} 注解声明，
  * 引擎通过反射读取，无需实例化节点 Bean。
  * <p>
  * 旧版 getter 保留为 default 方法，回退到 {@code AbstractPipelineNode} 的存储值。
  */
-public interface PipelineNode {
+public interface PipelineNode extends ExtensionPoint {
 
     /** 引擎调度前调用：判断上下文是否满足本节点前置条件 */
     boolean canExecute(TaskContext context);

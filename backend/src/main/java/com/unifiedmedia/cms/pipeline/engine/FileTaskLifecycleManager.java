@@ -1,12 +1,22 @@
 package com.unifiedmedia.cms.pipeline.engine;
 
+import com.unifiedmedia.cms.entity.BatchJob;
+import com.unifiedmedia.cms.entity.Task;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
+import com.unifiedmedia.cms.pipeline.mapper.AssetDraftMapper;
+import com.unifiedmedia.cms.pipeline.mapper.MediaDetailDraftMapper;
 import com.unifiedmedia.cms.pipeline.orchestrator.PipelineOrchestrator;
 import com.unifiedmedia.cms.pipeline.payload.NodeExecutionResult;
+import com.unifiedmedia.cms.plugin.NodeRegistry;
+import com.unifiedmedia.cms.repository.BatchJobRepository;
+import com.unifiedmedia.cms.repository.BookDetailRepository;
+import com.unifiedmedia.cms.repository.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 
@@ -23,6 +33,14 @@ public class FileTaskLifecycleManager {
     private final TaskContextFactory contextFactory;
     private final TaskLogManager logManager;
     private final PipelineOrchestrator orchestrator;
+    private final PipelineGraphParser graphParser;
+    private final NodeRegistry nodeRegistry;
+    private final TaskRepository taskRepository;
+    private final BatchJobRepository batchJobRepository;
+    private final AssetDraftMapper assetDraftMapper;
+    private final MediaDetailDraftMapper mediaDetailDraftMapper;
+    private final BookDetailRepository bookDetailRepository;
+    private final TransactionTemplate txTemplate;
 
     public void executeFilePipeline(UUID jobId, VfsFile file, Map<String, Object> globalConfigs,
                                      List<Map<String, Object>> graphNodes, List<String> sortedNodeIds,
@@ -41,6 +59,90 @@ public class FileTaskLifecycleManager {
         } catch (Exception e) {
             log.error("[LifecycleManager] Task failed for file: {}", file.getFileName(), e);
             if (ctx != null) logManager.saveFailLog(ctx.getTaskId(), e.getMessage());
+        }
+    }
+
+    /**
+     * 恢复暂停的任务 — 从 Task/Job 恢复上下文，调用 Orchestrator.resume()。
+     * <p>
+     * 流程：
+     * 1. 查询 Task，获取 jobId、filePath、lastCompletedNode、manualOverride
+     * 2. 从 Job 获取 executionGraph，解析 DAG
+     * 3. 从 Asset 重建 PipelineTaskContext，标记 dataSource=MANUAL
+     * 4. 调用 orchestrator.resume()
+     * 5. 写日志、更新状态
+     */
+    @Async
+    public void resumeTask(UUID taskId) {
+        log.info("[LifecycleManager] Resuming task: {}", taskId);
+
+        Task task = taskRepository.findById(taskId).orElse(null);
+        if (task == null) {
+            log.error("[LifecycleManager] Task not found: {}", taskId);
+            return;
+        }
+
+        UUID jobId = task.getJobId();
+        BatchJob job = batchJobRepository.findById(jobId).orElse(null);
+        if (job == null) {
+            log.error("[LifecycleManager] Job not found: {}", jobId);
+            return;
+        }
+
+        // Parse execution graph
+        Map<String, Object> graph = job.getExecutionGraph();
+        if (graph == null || graph.isEmpty()) {
+            log.error("[LifecycleManager] Execution graph is empty for job {}", jobId);
+            return;
+        }
+
+        PipelineGraphParser.DagResult parsed;
+        try {
+            parsed = graphParser.parseAndValidate(graph);
+        } catch (Exception e) {
+            log.error("[LifecycleManager] Failed to parse execution graph for job {}", jobId, e);
+            return;
+        }
+
+        // Build nodeMap from registry
+        Map<String, PipelineNode> nodeMap = new HashMap<>();
+        for (PipelineNode n : nodeRegistry.getNodes()) {
+            nodeMap.put(NodeMetaReader.getNodeName(n), n);
+        }
+
+        // Build execution plan
+        List<PipelineNode> plan = buildExecutionPlan(parsed.nodes(), parsed.sorted(), nodeMap);
+
+        // Rebuild context from existing Asset
+        PipelineTaskContext ctx;
+        try {
+            ctx = txTemplate.execute(status -> {
+                PipelineTaskContext c = contextFactory.buildContextForResume(task, job);
+                return c;
+            });
+        } catch (Exception e) {
+            log.error("[LifecycleManager] Failed to rebuild context for task {}", taskId, e);
+            return;
+        }
+
+        if (ctx == null) {
+            log.error("[LifecycleManager] Context is null for task {}", taskId);
+            return;
+        }
+
+        // Execute resume
+        try {
+            String lastCompletedNode = task.getLastCompletedNode();
+            List<NodeExecutionResult> results = orchestrator.resume(
+                    plan, parsed.nodes(), parsed.sorted(), nodeMap, ctx, lastCompletedNode);
+
+            logManager.saveNodeResults(jobId, ctx, results);
+            logManager.saveFinalStatus(jobId, ctx);
+
+            log.info("[LifecycleManager] Task {} resumed successfully", taskId);
+        } catch (Exception e) {
+            log.error("[LifecycleManager] Task {} resume failed", taskId, e);
+            logManager.saveFailLog(taskId, e.getMessage());
         }
     }
 

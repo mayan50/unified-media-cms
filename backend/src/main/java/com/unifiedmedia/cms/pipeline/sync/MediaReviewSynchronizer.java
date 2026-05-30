@@ -7,10 +7,9 @@ import com.unifiedmedia.cms.repository.MediaReviewRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/**
- * 评论同步器 — 预留，等刮削节点接入评论抓取后启用。
- * 当前刮削节点（DoubanScraper）暂未抓取评论，同步器先占位。
- */
+import java.math.BigDecimal;
+import java.util.Map;
+
 @Component
 @RequiredArgsConstructor
 public class MediaReviewSynchronizer implements AssetDataSynchronizer {
@@ -19,6 +18,27 @@ public class MediaReviewSynchronizer implements AssetDataSynchronizer {
 
     @Override
     public void synchronize(AssetDraft draft, Asset managedAsset) {
-        // 预留：draft.getPendingReviews() → merge into media_reviews
+        if (draft.getPendingReviews() == null || draft.getPendingReviews().isEmpty()) return;
+
+        for (Map<String, Object> r : draft.getPendingReviews()) {
+            MediaReview review = MediaReview.builder()
+                    .assetId(managedAsset.getId())
+                    .author((String) r.getOrDefault("author", ""))
+                    .avatarUrl((String) r.get("avatarUrl"))
+                    .content((String) r.getOrDefault("content", ""))
+                    .sourcePlatform((String) r.get("sourcePlatform"))
+                    .build();
+
+            Object ratingObj = r.get("rating");
+            if (ratingObj instanceof BigDecimal bd) {
+                review.setRating(bd);
+            } else if (ratingObj instanceof Number n) {
+                review.setRating(BigDecimal.valueOf(n.doubleValue()));
+            }
+
+            mediaReviewRepository.save(review);
+        }
+
+        draft.getPendingReviews().clear();
     }
 }

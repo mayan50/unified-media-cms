@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -70,5 +71,18 @@ public class WebSocketPipelineEventPublisher implements PipelineEventListener {
                 "taskId", taskId
         ));
         log.info("[WS] Pushed logsCleared for task/{} and job/{}", taskId, jobId);
+    }
+
+    @Override
+    public void onScrapeStatusChanged(UUID taskId, UUID jobId, String scrapeStatus) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", "scrapeStatusChanged");
+        payload.put("taskId", taskId);
+        payload.put("jobId", jobId);
+        payload.put("scrapeStatus", scrapeStatus);
+        payload.put("timestamp", System.currentTimeMillis());
+
+        messagingTemplate.convertAndSend("/topic/task/" + taskId, payload);
+        if (jobId != null) messagingTemplate.convertAndSend("/topic/job/" + jobId, payload);
     }
 }

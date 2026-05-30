@@ -1,6 +1,8 @@
 package com.unifiedmedia.cms.dto;
 
+import lombok.AllArgsConstructor;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -40,12 +42,16 @@ public class AssetUpdateFullRequest {
     private String lockedFields;
 
     @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class CreatorRef {
         private String name;
         private String role;
     }
 
     @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
     public static class ExternalIdRef {
         private String source;
         private String identifier;

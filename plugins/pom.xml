@@ -19,6 +19,7 @@
         <module>router</module>
         <module>wait</module>
         <module>rename</module>
+        <module>jjwxc-scraper</module>
     </modules>
 
     <properties>
@@ -31,6 +32,12 @@
             <groupId>com.unifiedmedia.cms</groupId>
             <artifactId>pipeline-core</artifactId>
             <version>1.0.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.pf4j</groupId>
+            <artifactId>pf4j</artifactId>
+            <version>3.12.0</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
