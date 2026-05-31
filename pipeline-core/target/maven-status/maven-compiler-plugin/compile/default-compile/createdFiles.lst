@@ -24,7 +24,6 @@ com/unifiedmedia/cms/entity/Asset.class
 com/unifiedmedia/cms/pipeline/core/VfsFile$VfsFileBuilder.class
 META-INF/extensions.idx
 com/unifiedmedia/cms/pipeline/core/SearchFieldDef.class
-com/unifiedmedia/cms/pipeline/spi/CandidateApplier.class
 com/unifiedmedia/cms/pipeline/core/MediaFormat.class
 com/unifiedmedia/cms/pipeline/core/annotation/NodeDef.class
 com/unifiedmedia/cms/pipeline/core/ConfigFieldDef.class

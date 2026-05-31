@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.mapper;
 
 import com.unifiedmedia.cms.entity.*;
+import com.unifiedmedia.cms.enums.CharacterType;
 import com.unifiedmedia.cms.pipeline.core.AssetDraft;
 import com.unifiedmedia.cms.pipeline.payload.ChapterInfo;
 import com.unifiedmedia.cms.repository.*;
@@ -19,11 +20,13 @@ public class AssetDraftMapper {
     private final MediaTrackRepository mediaTrackRepository;
     private final MediaReviewRepository mediaReviewRepository;
     private final MediaRatingRepository mediaRatingRepository;
+    private final AssetCharacterRepository assetCharacterRepository;
 
     public void mergeDraftToEntity(AssetDraft draft, Asset managedAsset) {
         if (draft.getTitle() != null) managedAsset.updateTitle(draft.getTitle());
         if (draft.getSummary() != null) managedAsset.updateSummary(draft.getSummary());
         if (draft.getCoverUrl() != null) managedAsset.updateCoverUrl(draft.getCoverUrl());
+        if (draft.getTagline() != null) managedAsset.updateTagline(draft.getTagline());
         if (draft.getPublishYear() != null) managedAsset.updatePublishYear(draft.getPublishYear());
         if (draft.getMediaType() != null) managedAsset.setMediaType(draft.getMediaType());
     }
@@ -33,6 +36,7 @@ public class AssetDraftMapper {
         draft.setTitle(entity.getTitle());
         draft.setSummary(entity.getSummary());
         draft.setCoverUrl(entity.getCoverUrl());
+        draft.setTagline(entity.getTagline());
         draft.setPublishYear(entity.getPublishYear());
         draft.setMediaType(entity.getMediaType());
         draft.setLockedFields(entity.getLockedFields());
@@ -81,6 +85,21 @@ public class AssetDraftMapper {
                 m.put("max", r.getMaxValue()); m.put("count", r.getRatingCount());
                 return m;
             }).collect(Collectors.toList()));
+        }
+
+        // Characters
+        List<AssetCharacter> characters = assetCharacterRepository.findByAssetIdOrderBySortOrder(entity.getId());
+        if (!characters.isEmpty()) {
+            List<Map<String, Object>> currentChars = characters.stream().map(c -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("name", c.getCharacterName());
+                m.put("type", c.getCharacterType().name());
+                m.put("avatarUrl", c.getAvatarUrl());
+                m.put("description", c.getDescription());
+                m.put("source", c.getSource());
+                return m;
+            }).collect(Collectors.toList());
+            draft.setCurrentCharacters(currentChars);
         }
 
         return draft;

@@ -34,8 +34,12 @@ public class CreatorSynchronizer implements AssetDataSynchronizer {
 
         pendingCreators.forEach((role, names) -> {
             for (String name : names) {
-                Creator creator = existMap.computeIfAbsent(name,
-                        k -> creatorRepository.save(Creator.builder().name(k).build()));
+                Creator creator = existMap.get(name);
+                if (creator == null) {
+                    // 新 creator：save 以获取 id（Asset 不级联 Creator，需手动 save）
+                    creator = creatorRepository.save(Creator.builder().name(name).build());
+                    existMap.put(name, creator);
+                }
                 if (!assetCreatorRepository.existsByAssetIdAndCreatorIdAndRole(assetId, creator.getId(), role)) {
                     AssetCreator ac = AssetCreator.builder()
                             .assetId(assetId).creatorId(creator.getId()).role(role)

@@ -1,7 +1,6 @@
 package com.unifiedmedia.cms.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.unifiedmedia.cms.pipeline.appliers.BookDetailApplier;
 import com.unifiedmedia.cms.pipeline.loaders.BookDetailLoader;
 import com.unifiedmedia.cms.pipeline.nodes.io.ArchiveNode;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
@@ -55,10 +54,6 @@ public class PipelineAutoConfiguration {
     // ── Loaders ──
     @Bean
     public BookDetailLoader bookDetailLoader(BookDetailRepository repo) { return new BookDetailLoader(repo); }
-
-    // ── Appliers ──
-    @Bean
-    public BookDetailApplier bookDetailApplier() { return new BookDetailApplier(); }
 
     // ── PF4J Plugin Manager ──
     @Bean

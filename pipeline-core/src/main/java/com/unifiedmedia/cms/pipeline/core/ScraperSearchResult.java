@@ -1,5 +1,7 @@
 package com.unifiedmedia.cms.pipeline.core;
 
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -31,6 +33,10 @@ public class ScraperSearchResult {
     private AssetDraft assetDraft;
 
     /** Type-specific detail — BookDetailDraft for books, etc. */
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "@type", defaultImpl = BookDetailDraft.class)
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = BookDetailDraft.class, name = "book")
+    })
     private MediaDetailDraft detailDraft;
 
     /** Additional source-specific data not captured by standard drafts */

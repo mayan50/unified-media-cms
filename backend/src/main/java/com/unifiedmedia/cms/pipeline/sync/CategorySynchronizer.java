@@ -23,14 +23,23 @@ public class CategorySynchronizer implements AssetDataSynchronizer {
         Set<String> pendingCats = draft.getPendingCategoryNames();
         if (pendingCats.isEmpty()) return;
 
+        // 批量查询已有 category（唯一约束是 name + media_type，但 findByNameIn 只按 name）
         List<Category> existing = categoryRepository.findByNameIn(pendingCats);
         Map<String, Category> existMap = existing.stream().collect(Collectors.toMap(Category::getName, c -> c));
 
         for (String name : pendingCats) {
-            Category cat = existMap.getOrDefault(name,
-                    categoryRepository.save(Category.builder().name(name).mediaType(managedAsset.getMediaType()).build()));
-            managedAsset.getCategories().add(cat);
-            if (!existMap.containsKey(name)) existMap.put(name, cat);
+            Category cat = existMap.get(name);
+            if (cat == null) {
+                // 新 category：不 save，让 assetRepository.save() 的 CascadeType.PERSIST 级联创建
+                cat = Category.builder().name(name).mediaType(managedAsset.getMediaType()).build();
+                existMap.put(name, cat);
+            }
+            // 避免重复添加
+            boolean alreadyInSet = managedAsset.getCategories().stream()
+                    .anyMatch(c -> c.getName().equals(name));
+            if (!alreadyInSet) {
+                managedAsset.getCategories().add(cat);
+            }
         }
 
         draft.getPendingCategoryNames().clear();

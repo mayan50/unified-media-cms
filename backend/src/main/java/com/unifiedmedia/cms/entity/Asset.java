@@ -37,7 +37,7 @@ public class Asset {
     private String originalTitle;  // 原生外文名/英文名
 
     @Column(name = "tagline", columnDefinition = "TEXT")
-    private String tagline;       // 一句话标语/经典名句
+    private String tagline;       // 一句话标语/经典名句（晋江组件用"一句话简介"填充此字段）
 
     @Column(columnDefinition = "TEXT")
     private String summary;
@@ -81,6 +81,11 @@ public class Asset {
 
     public void updateCoverUrl(String v) {
         if (v != null && !lockedFields.contains("coverUrl")) this.coverUrl = v;
+    }
+
+    /** 一句话标语/经典名句（晋江组件用"一句话简介"填充此字段） */
+    public void updateTagline(String v) {
+        if (v != null && !lockedFields.contains("tagline")) this.tagline = v;
     }
 
     public void updatePublishYear(Integer v) {

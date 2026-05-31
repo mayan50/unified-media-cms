@@ -137,7 +137,8 @@ public class TaskLogManager {
     private Task findOrCreateTask(UUID jobId, String filePath) {
         List<Task> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
         for (int i = tasks.size() - 1; i >= 0; i--) {
-            if (filePath.equals(tasks.get(i).getFilePath())) return tasks.get(i);
+            String taskFilePath = tasks.get(i).getFilePath();
+            if (filePath != null && filePath.equals(taskFilePath)) return tasks.get(i);
         }
         return Task.builder().jobId(jobId).filePath(filePath).build();
     }

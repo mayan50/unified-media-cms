@@ -120,7 +120,9 @@ public class TaskContextFactory {
     private Asset findOrCreateAsset(UUID jobId, VfsFile file) {
         List<Task> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
         for (int i = tasks.size() - 1; i >= 0; i--) {
-            if (file.getRemotePath().equals(tasks.get(i).getFilePath())) {
+            String remotePath = file.getRemotePath();
+            String taskFilePath = tasks.get(i).getFilePath();
+            if (remotePath != null && remotePath.equals(taskFilePath)) {
                 Task prev = tasks.get(i);
                 if (prev.getAssetId() != null) {
                     return assetRepository.findById(prev.getAssetId()).orElseGet(() -> createAsset(file));

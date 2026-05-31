@@ -1,3 +1,11 @@
 META-INF/extensions.idx
-com/unifiedmedia/cms/pipeline/nodes/scraper/JjwxcSearchProvider.class
-com/unifiedmedia/cms/pipeline/nodes/scraper/JjwxcScraperNode.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/JjwxcSearchProvider.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/JjwxcScraperNode.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/parser/PcDetailParser.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/parser/MergedDetail.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/client/JjwxcHttpClient.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/client/JjwxcDetailClient$DetailResult.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/parser/WapDetailParser.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/client/JjwxcSearchClient.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/client/JjwxcDetailClient.class
+com/unifiedmedia/cms/pipeline/nodes/scraper/jjwxc/parser/MergedDetail$ReviewItem.class

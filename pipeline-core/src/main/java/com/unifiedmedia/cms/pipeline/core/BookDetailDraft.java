@@ -3,11 +3,12 @@ package com.unifiedmedia.cms.pipeline.core;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.util.Map;
 
 /**
  * 图书详情草稿 — 纯内存 POJO，与 {@code BookDetail} 实体字段一一对应。
  * <p>
- * 仅包含当前 BookDetail 实体已有的业务字段，不含 id/assetId/createdAt/updatedAt/lockedFields/extraData
+ * 仅包含当前 BookDetail 实体已有的业务字段，不含 id/assetId/createdAt/updatedAt/lockedFields
  * 等系统管理字段。后续实体字段扩展时同步增加。
  */
 @Data
@@ -28,4 +29,6 @@ public class BookDetailDraft implements MediaDetailDraft {
     private String completionStatus;
     /** 评分，Decimal(3,1) */
     private BigDecimal rating;
+    /** 源站特色字段，写入 BookDetail.extraData (JSONB) */
+    private Map<String, Object> extraData;
 }

@@ -34,7 +34,19 @@ public class MediaDetailDraftMapper {
             if (bookDraft.getTotalBooks() != null) bookEntity.updateTotalBooks(bookDraft.getTotalBooks());
             if (bookDraft.getRating() != null) bookEntity.updateRating(bookDraft.getRating());
             if (bookDraft.getPublishedDate() != null && !bookDraft.getPublishedDate().isBlank()) {
-                try { bookEntity.updatePublishedDate(LocalDate.parse(bookDraft.getPublishedDate() + "-01")); } catch (Exception ignored) {}
+                try {
+                    String dateStr = bookDraft.getPublishedDate().trim();
+                    // 支持多种格式：yyyy-MM-dd HH:mm:ss / yyyy-MM-dd / yyyy-MM
+                    if (dateStr.length() >= 10) {
+                        bookEntity.updatePublishedDate(LocalDate.parse(dateStr.substring(0, 10)));
+                    } else if (dateStr.length() >= 7) {
+                        bookEntity.updatePublishedDate(LocalDate.parse(dateStr.substring(0, 7) + "-01"));
+                    }
+                } catch (Exception ignored) {}
+            }
+            // 源站特色字段 → BookDetail.extraData (JSONB)
+            if (bookDraft.getExtraData() != null && !bookDraft.getExtraData().isEmpty()) {
+                bookEntity.getExtraData().putAll(bookDraft.getExtraData());
             }
         }
     }
@@ -57,6 +69,7 @@ public class MediaDetailDraftMapper {
             draft.setTotalBooks(bookEntity.getTotalBooks());
             draft.setCompletionStatus(bookEntity.getCompletionStatus());
             draft.setRating(bookEntity.getRating());
+            draft.setExtraData(bookEntity.getExtraData());
             return draft;
         }
         return null;

@@ -8,13 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
-/**
- * 评分同步器 — 预留，等刮削节点接入评分数据后启用。
- * 当前 draft 暂无 pending 评分字段，待后续加。
- */
 @Component
 @RequiredArgsConstructor
 public class MediaRatingSynchronizer implements AssetDataSynchronizer {
@@ -23,7 +19,40 @@ public class MediaRatingSynchronizer implements AssetDataSynchronizer {
 
     @Override
     public void synchronize(AssetDraft draft, Asset managedAsset) {
-        // 预留：draft.getPendingRatings() → merge into media_ratings
-        // 当前不做任何事，占位等接入
+        if (draft.getPendingRatings() == null || draft.getPendingRatings().isEmpty()) return;
+
+        for (Map<String, Object> r : draft.getPendingRatings()) {
+            String sourcePlatform = (String) r.getOrDefault("sourcePlatform", "unknown");
+            Double ratingValue = r.get("ratingValue") instanceof Number n ? n.doubleValue() : null;
+            Double maxValue = r.get("maxValue") instanceof Number n ? n.doubleValue() : 10.0;
+            Long ratingCount = r.get("ratingCount") instanceof Number n ? n.longValue() : 0L;
+
+            if (ratingValue == null) continue;
+
+            // upsert: 同一 asset + sourcePlatform 只保留一条
+            List<MediaRating> existing = mediaRatingRepository.findByAssetId(managedAsset.getId())
+                    .stream().filter(mr -> sourcePlatform.equals(mr.getSourcePlatform()))
+                    .toList();
+
+            MediaRating rating;
+            if (!existing.isEmpty()) {
+                rating = existing.get(0);
+                rating.setRatingValue(BigDecimal.valueOf(ratingValue));
+                rating.setMaxValue(BigDecimal.valueOf(maxValue));
+                rating.setRatingCount(ratingCount);
+            } else {
+                rating = MediaRating.builder()
+                        .assetId(managedAsset.getId())
+                        .sourcePlatform(sourcePlatform)
+                        .ratingValue(BigDecimal.valueOf(ratingValue))
+                        .maxValue(BigDecimal.valueOf(maxValue))
+                        .ratingCount(ratingCount)
+                        .build();
+            }
+
+            mediaRatingRepository.save(rating);
+        }
+
+        draft.getPendingRatings().clear();
     }
 }

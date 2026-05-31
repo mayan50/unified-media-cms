@@ -36,7 +36,6 @@
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/payload/NodeLogEvent.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/payload/PipelineKeys.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/payload/ScrapeCandidate.java
-/Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/spi/CandidateApplier.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/spi/MediaDetailLoader.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/spi/PipelineEventListener.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/spi/RelationMerger.java

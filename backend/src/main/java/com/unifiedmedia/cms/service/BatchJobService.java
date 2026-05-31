@@ -5,6 +5,8 @@ import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.engine.FileTaskLifecycleManager;
 import com.unifiedmedia.cms.pipeline.engine.PipelineGraphParser;
 import com.unifiedmedia.cms.pipeline.engine.JobSourceScanner;
+import com.unifiedmedia.cms.pipeline.sniffer.TikaMediaFormatSniffer;
+import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
@@ -41,6 +43,9 @@ public class BatchJobService {
     private final PipelineGraphParser graphParser;
     private final JobSourceScanner sourceScanner;
     private final StorageNodeRepository storageNodeRepository;
+    private final AssetFileRepository assetFileRepository;
+    private final TikaMediaFormatSniffer formatSniffer;
+    private final StorageAdapterRegistry storageAdapterRegistry;
 
     private final Map<String, PipelineNode> nodeMap = new ConcurrentHashMap<>();
     private final Map<UUID, PipelineGraphParser.DagResult> graphCache = new ConcurrentHashMap<>();
@@ -131,13 +136,8 @@ public class BatchJobService {
             return;
         }
 
-        // 3. 构建 VfsFile
-        VfsFile candidate = VfsFile.builder()
-                .remotePath(ft.getFilePath())
-                .fileName(file.getName())
-                .mimeType(null)
-                .format(MediaFormat.fromExtension(ft.getFilePath()))
-                .build();
+        // 3. 构建 VfsFile — 优先从 AssetFile 恢复，否则重新检测格式
+        VfsFile candidate = buildVfsFileForRetry(ft, job, file);
 
         // 4. 解析执行图
         PipelineGraphParser.DagResult parsed = getOrParseGraph(job.getId(), job.getExecutionGraph());
@@ -289,6 +289,61 @@ public class BatchJobService {
 
     private PipelineGraphParser.DagResult getOrParseGraph(UUID jobId, Map<String, Object> graph) {
         return graphCache.computeIfAbsent(jobId, id -> graphParser.parseAndValidate(graph));
+    }
+
+    // ==================== 重试时构建 VfsFile ====================
+
+    /**
+     * 重试时构建 VfsFile：优先从 AssetFile 表恢复（首次跑完的情况），
+     * 如果 AssetFile 不存在（中间挂了没走到 ArchiveNode），则重新检测格式。
+     */
+    private VfsFile buildVfsFileForRetry(Task ft, BatchJob job, File file) {
+        // 1. 尝试从 AssetFile 恢复
+        if (ft.getAssetId() != null) {
+            List<AssetFile> existingFiles = assetFileRepository.findByAssetId(ft.getAssetId());
+            // 找原始文件（非 EPUB）
+            for (AssetFile af : existingFiles) {
+                if (!"EPUB".equals(af.getMediaFormat())) {
+                    return VfsFile.builder()
+                            .remotePath(af.getRemotePath())
+                            .localPath(af.getRemotePath())
+                            .fileName(af.getFileName())
+                            .providerType("LOCAL")
+                            .storageNodeId(af.getStorageNodeId())
+                            .format(MediaFormat.fromExtension(af.getMediaFormat()))
+                            .mimeType(af.getMimeType())
+                            .build();
+                }
+            }
+        }
+
+        // 2. AssetFile 不存在 → 用 TikaMediaFormatSniffer 重新检测
+        VfsFile candidate = VfsFile.builder()
+                .remotePath(ft.getFilePath())
+                .localPath(ft.getFilePath())
+                .fileName(file.getName())
+                .providerType("LOCAL")
+                .storageNodeId(job.getInputStorageNodeId())
+                .build();
+
+        // 用 sniffer 检测 MIME → 再转 MediaFormat（与首次扫描逻辑一致）
+        String mime;
+        try {
+            StorageAdapter adapter = storageAdapterRegistry.getAdapter("LOCAL");
+            mime = formatSniffer.probeMimeType(candidate, adapter);
+        } catch (Exception e) {
+            mime = null;
+        }
+        candidate.setMimeType(mime != null ? mime : "application/octet-stream");
+        candidate.setFormat(mime != null ? MediaFormat.fromMimeType(mime) : extractFormatFromPath(ft.getFilePath()));
+        return candidate;
+    }
+
+    /** 从文件路径提取扩展名再转 MediaFormat */
+    private MediaFormat extractFormatFromPath(String path) {
+        if (path == null || !path.contains(".")) return MediaFormat.UNKNOWN;
+        String ext = path.substring(path.lastIndexOf('.') + 1);
+        return MediaFormat.fromExtension(ext);
     }
 
     // ==================== 查询 ====================

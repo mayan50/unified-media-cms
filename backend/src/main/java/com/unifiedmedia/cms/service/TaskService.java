@@ -49,7 +49,55 @@ public class TaskService {
         var all = stream.toList();
         int total = all.size();
         int from = (page - 1) * size, to = Math.min(from + size, total);
-        return Map.of("items", from < total ? all.subList(from, to) : List.of(), "total", total, "page", page, "size", size);
+        List<Task> pageItems = from < total ? all.subList(from, to) : List.of();
+
+        // Batch-load asset summaries for the page
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Task t : pageItems) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", t.getId());
+            item.put("jobId", t.getJobId());
+            item.put("filePath", t.getFilePath());
+            item.put("assetId", t.getAssetId());
+            item.put("status", t.getStatus());
+            item.put("scrapeStatus", t.getScrapeStatus());
+            item.put("lastCompletedNode", t.getLastCompletedNode());
+            item.put("errorMessage", t.getErrorMessage());
+            item.put("createdAt", t.getCreatedAt());
+            item.put("updatedAt", t.getUpdatedAt());
+
+            if (t.getAssetId() != null) {
+                assetRepository.findById(t.getAssetId()).ifPresent(asset -> {
+                    Map<String, Object> assetSummary = new LinkedHashMap<>();
+                    assetSummary.put("title", asset.getTitle());
+                    assetSummary.put("coverUrl", asset.getCoverUrl());
+                    assetSummary.put("mediaType", asset.getMediaType());
+                    item.put("assetSummary", assetSummary);
+
+                    // Authors
+                    List<AssetCreator> acs = assetCreatorRepository.findByAssetId(t.getAssetId());
+                    List<String> authors = new ArrayList<>();
+                    for (AssetCreator ac : acs) {
+                        if ("作者".equals(ac.getRole()) || ac.getRole() == null) {
+                            creatorRepository.findById(ac.getCreatorId()).ifPresent(c -> authors.add(c.getName()));
+                        }
+                    }
+                    if (!authors.isEmpty()) assetSummary.put("authors", String.join("、", authors));
+
+                    // Rating
+                    bookDetailRepository.findByAssetId(t.getAssetId()).ifPresent(bd -> {
+                        if (bd.getRating() != null) assetSummary.put("rating", bd.getRating());
+                        if (bd.getCompletionStatus() != null) assetSummary.put("completionStatus", bd.getCompletionStatus());
+                        if (bd.getWordCount() != null) assetSummary.put("wordCount", bd.getWordCount());
+                        if (bd.getLanguage() != null) assetSummary.put("language", bd.getLanguage());
+                    });
+                });
+            }
+
+            items.add(item);
+        }
+
+        return Map.of("items", items, "total", total, "page", page, "size", size);
     }
 
     public Map<String, Object> getTasksPaged(UUID jobId, int page, int size) {

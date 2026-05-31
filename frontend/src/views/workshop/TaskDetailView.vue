@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getTaskDetail, getJob, getJobTasks, retryTask, deleteTask, updateAssetFull, getLanguages, getCreators, getCategories, getTags, createTag, createCategory } from '../../api/modules'
 import { scrapeSearch, scrapeSources, scrapeApply, scrapeResume, scrapeCandidates } from '../../api/modules'
@@ -7,7 +7,6 @@ import NodeLogTimeline, { type NodeLogEntry } from '../../components/NodeLogTime
 import { usePipelineWs, type WsEvent } from '@/composables/usePipelineWs'
 const route = useRoute()
 const router = useRouter()
-const id = route.params.id as string
 const { connect: wsConnect, disconnect: wsDisconnect } = usePipelineWs()
 
 // === Scrape search state ===
@@ -189,7 +188,7 @@ async function saveEdit() {
     }
     await updateAssetFull(task.value.assetId, payload)
     editDialog.value = false
-    const { data } = await getTaskDetail(id)
+    const { data } = await getTaskDetail(route.params.id as string)
     task.value = data.task; asset.value = data.asset; bookDetail.value = data.bookDetail
     creators.value = data.creators || []; externalIds.value = data.externalIds || []
     currentTags.value = (data.tags || []).map((t: any) => t.name)
@@ -205,7 +204,7 @@ loadRefData()
 async function doRetry() {
   retrying.value = true
   try {
-    await retryTask(id)
+    await retryTask(route.params.id as string)
     showToast('已重新提交执行')
   } catch { showToast('重试失败', 'error') }
   finally { retrying.value = false }
@@ -214,7 +213,7 @@ async function doRetry() {
 async function doDelete() {
   deleting.value = true
   try {
-    await deleteTask(id, deleteAssetOpt.value, deleteSourceOpt.value)
+    await deleteTask(route.params.id as string, deleteAssetOpt.value, deleteSourceOpt.value)
     showToast('删除成功')
     setTimeout(() => router.push('/workshop/tasks'), 800)
   } catch { showToast('删除失败', 'error'); deleting.value = false }
@@ -291,7 +290,7 @@ async function applySearchResult(result: any) {
     showToast('搜索结果已应用')
     showSearchPanel.value = false
     // Reload task detail
-    const { data } = await getTaskDetail(id)
+    const { data } = await getTaskDetail(route.params.id as string)
     task.value = data.task; asset.value = data.asset; bookDetail.value = data.bookDetail
     creators.value = data.creators || []; externalIds.value = data.externalIds || []
     currentTags.value = (data.tags || []).map((t: any) => t.name)
@@ -362,6 +361,21 @@ const taskStatusCfg: Record<string, { label: string; color: string }> = {
   SKIPPED:  { label: '跳过', color: '#8e92a8' },
   PENDING_ARBITRATION: { label: '待裁决', color: '#f0a840' },
 }
+// === Navigation: prev/next task in same job ===
+const allJobTasks = computed(() => {
+  return [...relatedTasks.value].sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+})
+const currentIndex = computed(() => allJobTasks.value.findIndex((t: any) => t.id === task.value?.id))
+const prevTask = computed(() => currentIndex.value > 0 ? allJobTasks.value[currentIndex.value - 1] : null)
+const nextTask = computed(() => currentIndex.value < allJobTasks.value.length - 1 ? allJobTasks.value[currentIndex.value + 1] : null)
+function truncateFileName(name: string, maxLen = 20) {
+  if (!name || name.length <= maxLen) return name
+  return name.substring(0, maxLen - 3) + '...'
+}
+function taskDisplayName(t: any) {
+  return t?.filePath?.split('/').pop() || t?.filePath || '-'
+}
+
 function sts(s: string) { return taskStatusCfg[s] || { label: s, color: '#8e92a8' } }
 function fmt(d: string) { if (!d) return '-'; return new Date(d).toLocaleString('zh-CN') }
 
@@ -426,9 +440,30 @@ function formatNumber(n: number | null) {
   return n.toLocaleString()
 }
 
-onMounted(async () => {
+onMounted(() => loadTask(route.params.id as string))
+onBeforeUnmount(() => wsDisconnect())
+
+// Watch route change for navigation
+watch(() => route.params.id, (newId) => {
+  if (newId) loadTask(newId as string)
+})
+
+async function loadTask(taskId: string) {
+  // Reset state
+  loading.value = true
+  err.value = ''
+  task.value = null
+  asset.value = null
+  bookDetail.value = null
+  creators.value = []
+  externalIds.value = []
+  currentTags.value = []
+  currentCategories.value = []
+  nodeLogs.value = []
+  wsDisconnect()
+
   try {
-    const { data } = await getTaskDetail(id)
+    const { data } = await getTaskDetail(taskId)
     task.value = data.task
     asset.value = data.asset
     bookDetail.value = data.bookDetail
@@ -445,7 +480,7 @@ onMounted(async () => {
           getJobTasks(data.task.jobId, 1, 100)
         ])
         job.value = jobRes.data
-        relatedTasks.value = (tasksRes.data?.items || []).filter((t: any) => t.id !== id)
+        relatedTasks.value = tasksRes.data?.items || []
       } catch { /* optional */ }
     }
 
@@ -457,11 +492,11 @@ onMounted(async () => {
   } catch (e: any) {
     err.value = e?.response?.status === 404 ? '任务不存在' : e?.message || '加载失败'
   } finally { loading.value = false }
-  connectWs()
-})
+  connectWs(taskId)
+}
 
-function connectWs() {
-  wsConnect(`/topic/task/${id}`, (event: WsEvent) => {
+function connectWs(taskId: string) {
+  wsConnect(`/topic/task/${taskId}`, (event: WsEvent) => {
     if (event.type === 'logsCleared') {
       nodeLogs.value = []
     } else if (event.type === 'nodeLog' && event.data) {
@@ -483,6 +518,19 @@ function connectWs() {
     <div class="rd-top">
       <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/tasks')" />
       <span class="text-caption text-disabled ml-2">任务记录</span>
+      <v-spacer />
+      <template v-if="allJobTasks.length > 1">
+        <v-btn size="small" variant="text" :disabled="!prevTask"
+          @click="prevTask && router.push(`/workshop/tasks/${prevTask.id}`)">
+          <v-icon icon="mdi-chevron-left" size="18" class="mr-1" />
+          <span class="nav-task-name">{{ truncateFileName(taskDisplayName(prevTask)) }}</span>
+        </v-btn>
+        <v-btn size="small" variant="text" :disabled="!nextTask"
+          @click="nextTask && router.push(`/workshop/tasks/${nextTask.id}`)">
+          <span class="nav-task-name">{{ truncateFileName(taskDisplayName(nextTask)) }}</span>
+          <v-icon icon="mdi-chevron-right" size="18" class="ml-1" />
+        </v-btn>
+      </template>
     </div>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" />
@@ -605,18 +653,6 @@ function connectWs() {
             <NodeLogTimeline :node-logs="nodeLogs" />
           </div>
 
-          <!-- Related tasks -->
-          <div v-if="relatedTasks.length" class="rd-card mt-4">
-            <div class="rd-card-title">同作业其他文件 ({{ relatedTasks.length }})</div>
-            <div class="rd-related">
-              <div v-for="rt in relatedTasks" :key="rt.id" class="rd-rel-item"
-                @click="router.push(`/workshop/tasks/${rt.id}`)">
-                <v-icon icon="mdi-file-document-outline" size="18" color="secondary" />
-                <span class="rd-rel-name">{{ rt.filePath?.split('/').pop() || '-' }}</span>
-                <span class="stb" :style="{ background: sts(rt.status).color }">{{ sts(rt.status).label }}</span>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </template>
@@ -777,6 +813,7 @@ function connectWs() {
 <style scoped>
 .rd-page { height: 100%; overflow: auto; padding: 16px 24px 24px; }
 .rd-top { display: flex; align-items: center; margin-bottom: 12px; }
+.nav-task-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 
 /* ====== Header ====== */
 .rd-hero {
@@ -851,12 +888,6 @@ function connectWs() {
 .rd-detail-value.err { color: rgb(var(--v-theme-error)); }
 .lock-icon { cursor: pointer; opacity: .4; transition: opacity .15s; }
 .lock-icon:hover { opacity: 1; }
-
-/* ====== Related ====== */
-.rd-related { display: flex; flex-direction: column; gap: 6px; }
-.rd-rel-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; transition: background .15s; }
-.rd-rel-item:hover { background: rgb(var(--v-theme-surface-variant)); }
-.rd-rel-name { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Status badge */
 .stb { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: #fff; }

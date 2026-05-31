@@ -12,6 +12,7 @@ com/unifiedmedia/cms/service/StorageService.class
 com/unifiedmedia/cms/repository/BookDetailRepository.class
 com/unifiedmedia/cms/entity/MediaReview$MediaReviewBuilder.class
 com/unifiedmedia/cms/entity/MediaTrack.class
+com/unifiedmedia/cms/pipeline/sync/AssetCharacterSynchronizer.class
 com/unifiedmedia/cms/pipeline/engine/PipelineGraphParser$DagResult.class
 com/unifiedmedia/cms/config/AsyncConfig.class
 com/unifiedmedia/cms/dto/LlmConfigRequest.class
@@ -20,7 +21,9 @@ com/unifiedmedia/cms/dto/TaskDetailResponse$AssetBriefDto.class
 com/unifiedmedia/cms/dto/TaskDetailResponse.class
 com/unifiedmedia/cms/repository/MediaRatingRepository.class
 com/unifiedmedia/cms/service/AssetService$1.class
+com/unifiedmedia/cms/pipeline/sync/ExternalIdSynchronizer.class
 com/unifiedmedia/cms/dto/AssetRecommendation.class
+com/unifiedmedia/cms/repository/AssetCharacterRepository.class
 com/unifiedmedia/cms/repository/CreatorRepository.class
 com/unifiedmedia/cms/dto/JobSubmitRequest.class
 com/unifiedmedia/cms/plugin/NodeRegistry.class
@@ -37,7 +40,6 @@ com/unifiedmedia/cms/entity/Task.class
 com/unifiedmedia/cms/dto/StorageNodeRequest.class
 com/unifiedmedia/cms/entity/ExternalId.class
 com/unifiedmedia/cms/controller/CreatorController.class
-com/unifiedmedia/cms/pipeline/appliers/BookDetailApplier.class
 com/unifiedmedia/cms/dto/AssetDetailResponse$ExternalIdEntry.class
 com/unifiedmedia/cms/entity/Template.class
 com/unifiedmedia/cms/repository/TaskNodeLogRepository.class
@@ -73,7 +75,6 @@ com/unifiedmedia/cms/controller/SettingsController.class
 com/unifiedmedia/cms/exception/GlobalExceptionHandler.class
 com/unifiedmedia/cms/entity/BatchJob$BatchJobBuilder.class
 com/unifiedmedia/cms/controller/TemplateController.class
-com/unifiedmedia/cms/controller/ScrapeController$ApplyRequest.class
 com/unifiedmedia/cms/entity/BatchJob.class
 com/unifiedmedia/cms/pipeline/sniffer/TikaMediaFormatSniffer.class
 com/unifiedmedia/cms/pipeline/nodes/io/ArchiveNode.class
@@ -91,6 +92,7 @@ com/unifiedmedia/cms/service/CreatorService.class
 com/unifiedmedia/cms/pipeline/nodes/processing/LlmAnalyzerNode.class
 com/unifiedmedia/cms/repository/AppSettingRepository.class
 com/unifiedmedia/cms/service/AssetService.class
+com/unifiedmedia/cms/config/JacksonConfig.class
 com/unifiedmedia/cms/plugin/SearchProviderRegistry.class
 com/unifiedmedia/cms/dto/StoragePathSpec.class
 com/unifiedmedia/cms/repository/StorageNodeRepository.class
@@ -123,7 +125,9 @@ com/unifiedmedia/cms/dto/LlmConfigResponse.class
 com/unifiedmedia/cms/plugin/NodeRegistryService$NodeDefDto.class
 com/unifiedmedia/cms/repository/BatchJobRepository.class
 com/unifiedmedia/cms/entity/AppSetting.class
+com/unifiedmedia/cms/enums/CharacterType.class
 com/unifiedmedia/cms/repository/AssetRepository.class
+com/unifiedmedia/cms/entity/AssetCharacter.class
 com/unifiedmedia/cms/controller/LanguageController.class
 com/unifiedmedia/cms/entity/BookDetail$BookDetailBuilder.class
 com/unifiedmedia/cms/entity/MediaRating.class
@@ -137,6 +141,7 @@ com/unifiedmedia/cms/entity/TaskNodeLog$TaskNodeLogBuilder.class
 com/unifiedmedia/cms/dto/AssetDetailResponse$CreatorEntry.class
 com/unifiedmedia/cms/entity/StorageNode$StorageNodeBuilder.class
 com/unifiedmedia/cms/pipeline/sync/CreatorSynchronizer.class
+com/unifiedmedia/cms/entity/AssetCharacter$AssetCharacterBuilder.class
 com/unifiedmedia/cms/entity/BookDetail.class
 com/unifiedmedia/cms/controller/ScrapeController$SearchRequest.class
 com/unifiedmedia/cms/entity/Tag$TagBuilder.class

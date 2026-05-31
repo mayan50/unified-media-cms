@@ -102,10 +102,14 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
 
                 if (bookTitle == null && doubanUrl == null) continue;
 
-                Map<String, String> extraData = new HashMap<>();
-                if (doubanUrl != null) extraData.put("doubanUrl", doubanUrl);
+                // 从 URL 提取豆瓣 subject ID
+                String doubanId = null;
+                if (doubanUrl != null) {
+                    int idx = doubanUrl.lastIndexOf('/');
+                    if (idx > 0) doubanId = doubanUrl.substring(idx + 1);
+                }
 
-                results.add(new ScrapeCandidate("douban", null, bookTitle, null, coverUrl, null, null, extraData));
+                results.add(new ScrapeCandidate("douban", doubanId, bookTitle, null, coverUrl, null, null, Map.of()));
             }
         } catch (HttpStatusException e) {
             log.error("[DoubanScraperNode] HTTP Error {}: Possibly blocked. URL: {}", e.getStatusCode(), e.getUrl());
@@ -126,6 +130,12 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
 
         if (result.coverUrl() != null && (draft.getCoverUrl() == null || draft.getCoverUrl().isBlank())) {
             draft.setCoverUrl(result.coverUrl());
+        }
+
+        // 外部 ID
+        if (result.externalId() != null) {
+            String doubanUrl = "https://book.douban.com/subject/" + result.externalId();
+            draft.addExternalId("douban", result.externalId(), doubanUrl);
         }
     }
 

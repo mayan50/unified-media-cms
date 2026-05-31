@@ -25,6 +25,8 @@ public class AssetDraft {
     private String title;
     private String summary;
     private String coverUrl;
+    /** 一句话标语/经典名句（晋江组件用"一句话简介"填充此字段） */
+    private String tagline;
     private Integer publishYear;
     private String mediaType;
 
@@ -40,6 +42,15 @@ public class AssetDraft {
     /** 待落库的评论 (Map keys: author, avatarUrl, rating, content, sourcePlatform) */
     private List<Map<String, Object>> pendingReviews = new ArrayList<>();
 
+    /** 待落库的评分 (Map keys: sourcePlatform, ratingValue, maxValue, ratingCount) */
+    private List<Map<String, Object>> pendingRatings = new ArrayList<>();
+
+    /** 待落库的外部ID (Map keys: source, identifier, url) */
+    private List<Map<String, String>> pendingExternalIds = new ArrayList<>();
+
+    /** 待落库的角色 (Map keys: name, type, avatarUrl, description, source) */
+    private List<Map<String, Object>> pendingCharacters = new ArrayList<>();
+
     public void addReview(String author, String avatarUrl, Integer rating,
                           String content, String sourcePlatform) {
         Map<String, Object> review = new LinkedHashMap<>();
@@ -49,6 +60,61 @@ public class AssetDraft {
         review.put("content", content);
         review.put("sourcePlatform", sourcePlatform);
         pendingReviews.add(review);
+    }
+
+    /**
+     * 添加评分到待落库列表。
+     * @param sourcePlatform 来源平台（如 "jjwxc"）
+     * @param ratingValue 评分值（如 9.6）
+     * @param maxValue 满分值（如 10.0）
+     * @param ratingCount 评分人数
+     */
+    public void addRating(String sourcePlatform, Double ratingValue, Double maxValue, Long ratingCount) {
+        Map<String, Object> rating = new LinkedHashMap<>();
+        rating.put("sourcePlatform", sourcePlatform);
+        rating.put("ratingValue", ratingValue);
+        rating.put("maxValue", maxValue);
+        rating.put("ratingCount", ratingCount);
+        pendingRatings.add(rating);
+    }
+
+    /**
+     * 添加外部ID到待落库列表。
+     * @param source 来源平台（如 "jjwxc"）
+     * @param identifier 平台内唯一标识（如 "3676002"）
+     * @param url 源站URL（如 "https://www.jjwxc.net/onebook.php?novelid=3676002"）
+     */
+    public void addExternalId(String source, String identifier, String url) {
+        Map<String, String> extId = new LinkedHashMap<>();
+        extId.put("source", source);
+        extId.put("identifier", identifier);
+        extId.put("url", url);
+        pendingExternalIds.add(extId);
+    }
+
+    /**
+     * 添加角色到待落库列表。
+     * @param name 角色名（如 "桑稚"）
+     * @param type 角色类型（如 "PROTAGONIST"、"SUPPORTING"）
+     * @param source 来源平台（如 "jjwxc"）
+     */
+    public void addCharacter(String name, String type, String source) {
+        addCharacter(name, type, null, null, source);
+    }
+
+    /**
+     * 添加角色到待落库列表（完整版）。
+     */
+    public void addCharacter(String name, String type, String avatarUrl,
+                             String description, String source) {
+        if (name == null || name.isBlank() || type == null) return;
+        Map<String, Object> character = new LinkedHashMap<>();
+        character.put("name", name.trim());
+        character.put("type", type);
+        character.put("avatarUrl", avatarUrl);
+        character.put("description", description);
+        character.put("source", source);
+        pendingCharacters.add(character);
     }
 
     // ── 快照字段：已持久化数据，供下游只读 ──
@@ -62,6 +128,8 @@ public class AssetDraft {
     private List<Map<String, Object>> currentReviews = new ArrayList<>();
     /** 回写自 media_ratings */
     private List<Map<String, Object>> currentRatings = new ArrayList<>();
+    /** 回写自 asset_characters */
+    private List<Map<String, Object>> currentCharacters = new ArrayList<>();
 
     // ── 字段锁（从实体同步，节点据此判断是否允许覆盖）──
     private Set<String> lockedFields = new HashSet<>();

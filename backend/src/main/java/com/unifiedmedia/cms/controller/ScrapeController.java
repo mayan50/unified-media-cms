@@ -91,18 +91,29 @@ public class ScrapeController {
      * 手动应用搜索结果到资产 — 通过 AssetSyncService 统一同步所有影子字段
      */
     @PostMapping("/apply")
-    public ResponseEntity<?> apply(@RequestBody ApplyRequest body) {
+    public ResponseEntity<?> apply(@RequestBody Map<String, Object> body) {
         try {
-            ScraperSearchResult result = body.getResult();
-            if (result == null || result.getAssetDraft() == null) {
+            // 手动反序列化，处理 MediaDetailDraft 多态
+            Object resultObj = body.get("result");
+            if (resultObj == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "No result data"));
+            }
+
+            ScraperSearchResult result = objectMapper.convertValue(resultObj, ScraperSearchResult.class);
+            if (result.getAssetDraft() == null) {
                 return ResponseEntity.badRequest().body(Map.of("error", "No asset data in result"));
             }
 
             AssetDraft draft = result.getAssetDraft();
             draft.setDataSource(AssetDraft.DataSource.MANUAL);
 
-            Asset asset = assetRepository.findById(body.getAssetId())
-                    .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + body.getAssetId()));
+            String assetIdStr = (String) body.get("assetId");
+            if (assetIdStr == null) {
+                return ResponseEntity.badRequest().body(Map.of("error", "No assetId"));
+            }
+            UUID assetId = UUID.fromString(assetIdStr);
+            Asset asset = assetRepository.findById(assetId)
+                    .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + assetId));
 
             txTemplate.executeWithoutResult(status -> {
                 // Merge search result draft into Asset entity
@@ -124,8 +135,10 @@ public class ScrapeController {
             });
 
             // Update task scrape status
-            if (body.getTaskId() != null) {
-                taskRepository.findById(body.getTaskId()).ifPresent(task -> {
+            Object taskIdObj = body.get("taskId");
+            if (taskIdObj != null) {
+                UUID taskId = UUID.fromString((String) taskIdObj);
+                taskRepository.findById(taskId).ifPresent(task -> {
                     task.setScrapeStatus(ScrapeStatus.ARBITRATION_RESOLVED.name());
                     task.setManualOverride(true);
                     taskRepository.save(task);
@@ -203,12 +216,5 @@ public class ScrapeController {
         private String title;
         private String author;
         private Integer year;
-    }
-
-    @lombok.Data
-    public static class ApplyRequest {
-        private UUID assetId;
-        private UUID taskId;
-        private ScraperSearchResult result;
     }
 }

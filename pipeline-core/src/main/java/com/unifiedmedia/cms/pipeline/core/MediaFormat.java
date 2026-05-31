@@ -89,8 +89,17 @@ public enum MediaFormat {
                 .findFirst().orElse(UNKNOWN);
     }
 
+    /**
+     * 从文件扩展名推断格式。支持传入纯扩展名（如 "txt"、".txt"）或完整路径。
+     */
     public static MediaFormat fromExtension(String extension) {
         if (extension == null || extension.isBlank()) return UNKNOWN;
+        // 如果传入的是完整路径，先提取最后一个点之后的扩展名
+        if (extension.contains("/") || extension.contains("\\")) {
+            int lastDot = extension.lastIndexOf('.');
+            if (lastDot < 0 || lastDot < extension.lastIndexOf('/')) return UNKNOWN;
+            extension = extension.substring(lastDot + 1);
+        }
         String ext = extension.replace(".", "").toUpperCase();
         return Arrays.stream(values())
                 .filter(f -> f.getExtension().equalsIgnoreCase(ext))

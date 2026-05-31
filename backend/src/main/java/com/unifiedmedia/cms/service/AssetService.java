@@ -193,6 +193,7 @@ public class AssetService {
 
         if (req.getExternalIds() != null) {
             externalIdRepository.deleteByAssetId(assetId);
+            externalIdRepository.flush();
             for (var ref : req.getExternalIds()) {
                 if (ref.getSource() == null || ref.getIdentifier() == null) continue;
                 ExternalId ext = ExternalId.builder()

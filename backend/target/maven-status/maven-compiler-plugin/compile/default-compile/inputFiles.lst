@@ -1,6 +1,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/ApplicationContextProvider.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/UnifiedMediaCmsApplication.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/config/AsyncConfig.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/config/JacksonConfig.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/config/PipelineAutoConfiguration.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/config/WebConfig.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/AssetController.java
@@ -40,6 +41,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/TemplateRequest.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/AppSetting.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/Asset.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/AssetCharacter.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/AssetCreator.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/AssetFile.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/BatchJob.java
@@ -57,11 +59,11 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/Task.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/TaskNodeLog.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/Template.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/CharacterType.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/NodeStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/ScrapeStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/TaskStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/exception/GlobalExceptionHandler.java
-/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/appliers/BookDetailApplier.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/core/NodeMetaReader.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/engine/FileTaskLifecycleManager.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/engine/JobSourceScanner.java
@@ -78,10 +80,12 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sniffer/TikaMediaFormatSniffer.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/storage/LocalStorageAdapter.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/storage/StorageAdapterRegistry.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/AssetCharacterSynchronizer.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/AssetDataSynchronizer.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/AssetSyncService.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/CategorySynchronizer.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/CreatorSynchronizer.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/ExternalIdSynchronizer.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/MediaRatingSynchronizer.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/MediaReviewSynchronizer.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/sync/MediaTrackSynchronizer.java
@@ -94,6 +98,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/plugin/PluginWatcherService.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/plugin/SearchProviderRegistry.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/AppSettingRepository.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/AssetCharacterRepository.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/AssetCreatorRepository.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/AssetFileRepository.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/AssetRepository.java
