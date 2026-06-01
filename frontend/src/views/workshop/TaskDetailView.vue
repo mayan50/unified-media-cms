@@ -540,7 +540,7 @@ function connectWs(taskId: string) {
       <!-- ====== Header ====== -->
       <div class="rd-hero">
         <div class="rd-cover">
-          <img :src="getCoverUrl()" :alt="getTitle()" />
+          <img :src="getCoverUrl()" :alt="getTitle()" referrerpolicy="no-referrer" />
         </div>
         <div class="rd-meta">
           <h1 class="rd-title">{{ getTitle() }}</h1>

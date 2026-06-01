@@ -130,26 +130,36 @@ const tableHeaders = [
       <div v-for="t in tasks" :key="t.id" class="page-card task-card" @click="router.push(`/workshop/tasks/${t.id}`)">
         <div class="task-card-inner">
           <div class="task-card-cover">
-            <img :src="getCoverUrl(t)" :alt="getDisplayName(t)" />
+            <img :src="getCoverUrl(t)" :alt="getDisplayName(t)" referrerpolicy="no-referrer" />
           </div>
           <div class="task-card-info">
             <div class="task-card-title-row">
               <span class="task-card-title">{{ getDisplayName(t) }}</span>
               <span class="stb" :style="{ background: sc(t.status).color }">{{ sc(t.status).label }}</span>
             </div>
-            <div v-if="t.assetSummary?.authors" class="task-card-authors">
+            <div class="task-card-authors">
               <v-icon icon="mdi-account-edit" size="13" color="secondary" />
-              {{ t.assetSummary.authors }}
+              <template v-if="t.assetSummary?.authors">{{ t.assetSummary.authors }}</template>
+              <span v-else class="task-card-placeholder">佚名</span>
             </div>
             <div class="task-card-meta-row">
-              <span v-if="t.assetSummary?.rating" class="task-card-rating">
-                <v-icon icon="mdi-star" size="13" color="#f0a840" /> {{ t.assetSummary.rating }}
+              <span class="task-card-rating">
+                <v-icon icon="mdi-star" size="13" :color="t.assetSummary?.rating ? '#f0a840' : 'secondary'" />
+                <template v-if="t.assetSummary?.rating">{{ t.assetSummary.rating }}</template>
+                <span v-else class="task-card-placeholder task-card-tag">未评</span>
               </span>
-              <span v-if="t.assetSummary?.completionStatus" class="task-card-tag type">
-                {{ completionStatusLabel[t.assetSummary.completionStatus] || t.assetSummary.completionStatus }}
+              <span class="task-card-tag type">
+                <template v-if="t.assetSummary?.completionStatus">{{ completionStatusLabel[t.assetSummary.completionStatus] || t.assetSummary.completionStatus }}</template>
+                <span v-else class="task-card-placeholder">未知</span>
               </span>
-              <span v-if="t.assetSummary?.language" class="task-card-tag">{{ t.assetSummary.language }}</span>
-              <span v-if="t.assetSummary?.wordCount" class="task-card-meta-item">{{ formatNumber(t.assetSummary.wordCount) }}字</span>
+              <span class="task-card-tag">
+                <template v-if="t.assetSummary?.language">{{ t.assetSummary.language }}</template>
+                <span v-else class="task-card-placeholder">未知</span>
+              </span>
+              <span class="task-card-meta-item">
+                <template v-if="t.assetSummary?.wordCount">{{ formatNumber(t.assetSummary.wordCount) }}字</template>
+                <span v-else class="task-card-placeholder">未知</span>
+              </span>
             </div>
             <div class="task-card-file">
               <v-icon icon="mdi-file-document-outline" size="13" color="secondary" />
@@ -239,14 +249,14 @@ const tableHeaders = [
 .task-card { cursor: pointer; transition: border-color .15s; display: flex; flex-direction: column; gap: 12px; }
 .task-card:hover { border-color: rgb(var(--v-theme-primary)); }
 
-.task-card-inner { display: flex; gap: 14px; }
+.task-card-inner { display: flex; gap: 14px; min-height: 67px; }
 .task-card-cover {
   flex-shrink: 0; width: 48px; height: 67px; border-radius: 6px; overflow: hidden;
   box-shadow: 0 2px 8px rgba(0,0,0,.12);
 }
 .task-card-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-.task-card-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.task-card-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; justify-content: space-between; }
 .task-card-title-row { display: flex; align-items: center; gap: 8px; }
 .task-card-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 
@@ -258,9 +268,11 @@ const tableHeaders = [
   font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 3px;
   background: rgb(var(--v-theme-surface-variant)); color: rgb(var(--v-theme-secondary));
   border: 1px solid rgb(var(--v-border-color));
+  display: inline-flex; align-items: center;
 }
 .task-card-tag.type { background: rgba(124,92,252,.12); color: rgb(var(--v-theme-primary)); border-color: rgba(124,92,252,.3); }
-.task-card-meta-item { color: rgb(var(--v-theme-secondary)); }
+.task-card-meta-item { color: rgb(var(--v-theme-secondary)); font-size: 12px; }
+.task-card-placeholder { color: rgb(var(--v-theme-secondary)); opacity: .65; font-size: inherit; }
 
 .task-card-file { font-size: 11px; color: rgb(var(--v-theme-secondary)); display: flex; align-items: center; gap: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'JetBrains Mono', monospace; }
 .task-card-time { font-size: 11px; color: rgb(var(--v-theme-secondary)); opacity: .7; }
