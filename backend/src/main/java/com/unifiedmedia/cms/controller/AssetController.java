@@ -2,6 +2,7 @@ package com.unifiedmedia.cms.controller;
 
 import com.unifiedmedia.cms.dto.AssetDetailResponse;
 import com.unifiedmedia.cms.dto.AssetRecommendation;
+import com.unifiedmedia.cms.dto.AssetSummaryDto;
 import com.unifiedmedia.cms.dto.AssetUpdateFullRequest;
 import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.AssetFile;
@@ -24,6 +25,11 @@ public class AssetController {
     @GetMapping
     public List<Asset> list() {
         return assetService.getAllAssets();
+    }
+
+    @GetMapping("/summaries")
+    public List<AssetSummaryDto> listSummaries() {
+        return assetService.getAllAssetSummaries();
     }
 
     @GetMapping("/{id}")

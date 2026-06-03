@@ -17,6 +17,8 @@ const storageNodes = ref<any[]>([])
 const pendingCount = ref(0)
 const globalSearch = ref('')
 
+const mainRef = ref<any>(null)
+
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 async function loadSidebarData() {
@@ -156,7 +158,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
     </v-navigation-drawer>
 
     <!-- MAIN -->
-    <v-main class="app-main">
+    <v-main class="app-main" ref="mainRef">
       <router-view />
     </v-main>
 

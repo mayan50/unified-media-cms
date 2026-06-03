@@ -18,6 +18,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/TemplateController.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/AssetDetailResponse.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/AssetRecommendation.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/AssetSummaryDto.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/AssetUpdateFullRequest.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/AssetUpdateRequest.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/CategoryRequest.java

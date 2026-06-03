@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.dto.AssetDetailResponse;
 import com.unifiedmedia.cms.dto.AssetDetailResponse.*;
 import com.unifiedmedia.cms.dto.AssetRecommendation;
+import com.unifiedmedia.cms.dto.AssetSummaryDto;
 import com.unifiedmedia.cms.dto.AssetUpdateFullRequest;
 import com.unifiedmedia.cms.entity.*;
 import com.unifiedmedia.cms.repository.*;
@@ -44,6 +45,65 @@ public class AssetService {
     @Transactional(readOnly = true)
     public List<Asset> getAllAssets() {
         return assetRepository.findAll();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssetSummaryDto> getAllAssetSummaries() {
+        List<Asset> assets = assetRepository.findAll();
+
+        // 批量预加载 BookDetail
+        Map<UUID, BookDetail> bookDetailMap = new HashMap<>();
+        for (BookDetail bd : bookDetailRepository.findAll()) {
+            bookDetailMap.put(bd.getAssetId(), bd);
+        }
+
+        // 批量预加载 Creators
+        Map<UUID, String> creatorNameMap = new HashMap<>();
+        for (Creator c : creatorRepository.findAll()) {
+            creatorNameMap.put(c.getId(), c.getName());
+        }
+
+        List<AssetSummaryDto> result = new ArrayList<>();
+        for (Asset asset : assets) {
+            UUID assetId = asset.getId();
+            AssetSummaryDto.AssetSummaryDtoBuilder builder = AssetSummaryDto.builder()
+                    .id(assetId)
+                    .title(asset.getTitle())
+                    .coverUrl(asset.getCoverUrl())
+                    .mediaType(asset.getMediaType())
+                    .publishYear(asset.getPublishYear());
+
+            // Authors
+            List<AssetCreator> acs = assetCreatorRepository.findByAssetId(assetId);
+            List<String> authors = new ArrayList<>();
+            for (AssetCreator ac : acs) {
+                if ("作者".equals(ac.getRole()) || ac.getRole() == null) {
+                    String name = creatorNameMap.get(ac.getCreatorId());
+                    if (name != null) authors.add(name);
+                }
+            }
+            if (!authors.isEmpty()) builder.authors(String.join("、", authors));
+
+            // BookDetail 字段
+            BookDetail bd = bookDetailMap.get(assetId);
+            if (bd != null) {
+                if (bd.getWordCount() != null) builder.wordCount(bd.getWordCount());
+                if (bd.getCompletionStatus() != null) builder.completionStatus(bd.getCompletionStatus());
+            }
+
+            // 分类名称
+            List<String> categoryNames = asset.getCategories().stream()
+                    .map(Category::getName).collect(Collectors.toList());
+            if (!categoryNames.isEmpty()) builder.categoryNames(categoryNames);
+
+            // 标签名称
+            List<String> tagNames = asset.getTags().stream()
+                    .map(Tag::getName).collect(Collectors.toList());
+            if (!tagNames.isEmpty()) builder.tagNames(tagNames);
+
+            result.add(builder.build());
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)

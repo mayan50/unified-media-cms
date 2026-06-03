@@ -27,6 +27,7 @@ com/unifiedmedia/cms/repository/AssetCharacterRepository.class
 com/unifiedmedia/cms/repository/CreatorRepository.class
 com/unifiedmedia/cms/dto/JobSubmitRequest.class
 com/unifiedmedia/cms/plugin/NodeRegistry.class
+com/unifiedmedia/cms/dto/AssetSummaryDto$AssetSummaryDtoBuilder.class
 com/unifiedmedia/cms/pipeline/mapper/AssetDraftMapper.class
 com/unifiedmedia/cms/entity/Creator.class
 com/unifiedmedia/cms/entity/MediaRating$MediaRatingBuilder.class
@@ -84,6 +85,7 @@ com/unifiedmedia/cms/pipeline/sync/CategorySynchronizer.class
 com/unifiedmedia/cms/repository/ExternalIdRepository.class
 com/unifiedmedia/cms/pipeline/sync/AssetDataSynchronizer.class
 com/unifiedmedia/cms/entity/Category$CategoryBuilder.class
+com/unifiedmedia/cms/dto/AssetSummaryDto.class
 com/unifiedmedia/cms/pipeline/storage/StorageAdapterRegistry.class
 com/unifiedmedia/cms/service/BatchJobService.class
 com/unifiedmedia/cms/repository/CategoryRepository.class

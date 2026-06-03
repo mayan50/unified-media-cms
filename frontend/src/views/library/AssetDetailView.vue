@@ -39,6 +39,12 @@ onMounted(async () => {
 
 const asset = computed(() => detail.value?.asset)
 const bookDetail = computed(() => detail.value?.bookDetail)
+const completionLabel = computed(() => {
+  const s = bookDetail.value?.completionStatus
+  if (s === 'completed') return '已完结'
+  if (s === 'ongoing') return '连载中'
+  return s || ''
+})
 const creators = computed(() => detail.value?.creators || [])
 const tags = computed(() => detail.value?.tags || [])
 const categories = computed(() => detail.value?.categories || [])
@@ -79,7 +85,7 @@ function formatDuration(ms: number | null) {
 
 function formatDate(d: string | null) {
   if (!d) return '-'
-  return new Date(d).toLocaleDateString('zh-CN')
+  return new Date(d).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
 function formatFileSize(bytes: number | null) {
@@ -259,7 +265,7 @@ async function handleDelete() {
     await deleteAsset(asset.value.id)
     deleteDialog.value = false
     toast.success('已删除')
-    router.push('/library')
+    router.push('/')
   } catch {
     toast.error('删除失败')
   }
@@ -275,24 +281,31 @@ function goToAsset(id: string) {
     <v-progress-linear v-if="loading" indeterminate color="amber" class="top-loader" />
 
     <template v-if="asset && !loading">
-      <!-- Plex 级沉浸式 Hero 头部 -->
-      <div class="hero-section">
-        <!-- 极致高斯模糊环境背景层 -->
-        <div class="hero-bg-container">
-          <img :src="getCoverUrl()" class="hero-blur-bg" />
-          <div class="hero-gradient-overlay" />
+      <!-- 极致高斯模糊环境背景层（全屏铺满，不受 padding 限制） -->
+      <div class="hero-bg-container">
+        <img :src="getCoverUrl()" class="hero-blur-bg" referrerpolicy="no-referrer" />
+        <div class="hero-gradient-overlay" />
+      </div>
+
+      <!-- 统一内容容器，左右间距只改这里一处 -->
+      <div class="detail-body">
+        <!-- 面包屑导航 -->
+        <div class="detail-breadcrumb">
+          <button class="breadcrumb-back-btn" @click="router.push('/')" title="返回媒体库">
+            <v-icon icon="mdi-chevron-left" size="20" />
+          </button>
+          <span class="breadcrumb-item" @click="router.push('/')">媒体库</span>
+          <v-icon icon="mdi-chevron-right" size="14" class="breadcrumb-sep" />
+          <span class="breadcrumb-current">{{ asset?.title || '资产详情' }}</span>
         </div>
 
-        <div class="hero-content">
-          <!-- 返回库 -->
-          <button class="hero-back-btn" @click="router.push('/library')" title="返回媒体库">
-            <v-icon icon="mdi-chevron-left" size="24" />
-          </button>
-
+        <!-- Hero 头部 -->
+        <div class="hero-section">
+          <div class="hero-content">
           <!-- 3D 悬浮封面带流媒体高分角标 -->
           <div class="hero-cover-wrapper">
             <div class="hero-cover">
-              <img :src="getCoverUrl()" alt="cover" />
+              <img :src="getCoverUrl()" alt="cover" referrerpolicy="no-referrer" />
               <!-- 精美评分角标 -->
               <div v-if="bookDetail?.rating" class="hero-rating-badge">
                 <span class="badge-title">评分</span>
@@ -304,7 +317,6 @@ function goToAsset(id: string) {
           <!-- 精排信息与控制台 -->
           <div class="hero-info-panel">
             <div class="asset-category-tag">
-              <span class="gold-text-spaced">✨ PlexBook 典藏资产</span>
             </div>
 
             <h1 class="hero-title">
@@ -344,15 +356,18 @@ function goToAsset(id: string) {
               </span>
               <span v-if="bookDetail?.completionStatus" class="stat-badge status-badge">
                 <span class="pulse-dot"></span>
-                {{ bookDetail.completionStatus }}
+                {{ completionLabel }}
               </span>
             </div>
 
-            <!-- 分类及标签 -->
-            <div class="hero-tags-row">
+            <!-- 分类 -->
+            <div v-if="categories.length" class="hero-tags-row">
               <span v-for="cat in categories" :key="cat.id" class="custom-chip category-chip">
                 {{ cat.name }}
               </span>
+            </div>
+            <!-- 标签 -->
+            <div v-if="tags.length" class="hero-tags-row">
               <span v-for="tag in tags" :key="tag.id" class="custom-chip">
                 # {{ tag.name }}
               </span>
@@ -397,8 +412,8 @@ function goToAsset(id: string) {
             <button
                 v-for="tab in [
                 { key: 'overview', label: '作品概述' },
-                { key: 'chapters', label: `精选章节 (${tracks.length || 0})` },
-                { key: 'reviews', label: `精选书评 (${reviews.length || 0})` },
+                { key: 'chapters', label: `章节 (${tracks.length || 0})` },
+                { key: 'reviews', label: `书评 (${reviews.length || 0})` },
                 { key: 'metadata', label: '资产元数据' },
               ]"
                 :key="tab.key"
@@ -470,26 +485,6 @@ function goToAsset(id: string) {
             <!-- 右侧：高对比度设计指标与系列卡片 -->
             <div class="overview-right-column">
               <!-- 阅读价值 / 特色卡片 -->
-              <div class="premium-gradient-card">
-                <h3 class="gradient-card-title">
-                  <v-icon icon="mdi-star-face" size="18" class="mr-1" />
-                  PlexBook 推荐星级
-                </h3>
-                <ul class="gradient-feature-list">
-                  <li>
-                    <span class="feature-dot"></span>
-                    <div><strong>思想深度：</strong>具有极高的人文关怀与哲学反思价值。</div>
-                  </li>
-                  <li>
-                    <span class="feature-dot"></span>
-                    <div><strong>馆藏规格：</strong>全本无删减、高斯高清字体排版纠偏。</div>
-                  </li>
-                  <li>
-                    <span class="feature-dot"></span>
-                    <div><strong>受众推荐：</strong>中国当代文学经典，必读史诗。</div>
-                  </li>
-                </ul>
-              </div>
 
               <!-- 系列丛书卡片 -->
               <div v-if="bookDetail?.seriesName" class="overview-card series-card">
@@ -582,7 +577,7 @@ function goToAsset(id: string) {
                   <div v-if="bookDetail.publishedDate" class="tech-row"><span>发布日期</span><strong>{{ bookDetail.publishedDate }}</strong></div>
                   <div v-if="bookDetail.pages" class="tech-row"><span>物理页数</span><strong>{{ bookDetail.pages }} 页</strong></div>
                   <div v-if="bookDetail.wordCount" class="tech-row"><span>原著字数</span><strong>{{ bookDetail.wordCount?.toLocaleString() }} 字</strong></div>
-                  <div v-if="bookDetail.completionStatus" class="tech-row"><span>连载状态</span><strong>{{ bookDetail.completionStatus }}</strong></div>
+                  <div v-if="bookDetail.completionStatus" class="tech-row"><span>连载状态</span><strong>{{ completionLabel }}</strong></div>
                 </template>
               </div>
             </div>
@@ -600,6 +595,13 @@ function goToAsset(id: string) {
                     <v-icon icon="mdi-open-in-new" size="12" class="ml-1" />
                   </a>
                   <span v-else class="mono-code">{{ e.identifier }}</span>
+                </div>
+                <div v-for="e in externalIds.filter((x: any) => x.url)" :key="'url-'+e.id" class="tech-row">
+                  <span>链接</span>
+                  <a :href="e.url" target="_blank" rel="noopener" class="external-anchor">
+                    {{ e.url }}
+                    <v-icon icon="mdi-open-in-new" size="12" class="ml-1" />
+                  </a>
                 </div>
               </div>
             </div>
@@ -646,44 +648,159 @@ function goToAsset(id: string) {
             </div>
           </div>
         </div>
+        </div>
       </div>
+      <!-- /detail-body -->
     </template>
 
-    <!-- 编辑弹窗-Vuetify 优化 -->
-    <v-dialog v-model="editDialog" max-width="540" transition="dialog-bottom-transition">
-      <v-card class="premium-dialog-card">
-        <v-card-title class="dialog-header-custom">
-          <v-icon icon="mdi-pencil-box-outline" size="20" class="text-amber mr-2" />
-          编辑资产元数据
-        </v-card-title>
-        <v-card-text class="dialog-body-custom pt-4">
-          <v-text-field
-              v-model="editForm.title"
-              label="资产标题"
-              variant="outlined"
-              density="comfortable"
-              color="amber"
-          />
-          <v-textarea
-              v-model="editForm.summary"
-              label="作品核心简介"
-              variant="outlined"
-              density="comfortable"
-              rows="4"
-              color="amber"
-          />
-          <v-text-field
-              v-model="editForm.coverUrl"
-              label="高精海报/封面图片 URL"
-              variant="outlined"
-              density="comfortable"
-              color="amber"
-          />
+    <!-- 编辑弹窗 -->
+    <v-dialog v-model="editDialog" max-width="800" scrollable>
+      <v-card>
+        <v-card-title>编辑资产信息</v-card-title>
+        <v-card-text class="edit-body">
+          <!-- Row 1: title + subtitle -->
+          <v-row dense class="mt-2">
+            <v-col cols="8">
+              <v-text-field v-model="editForm.title" label="标题" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('title')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('title')" /></template>
+              </v-text-field>
+            </v-col>
+            <v-col cols="4">
+              <v-text-field v-model="editForm.subtitle" label="副标题" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('subtitle')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('subtitle')" /></template>
+              </v-text-field>
+            </v-col>
+          </v-row>
+          <!-- Row 2: authors + translators -->
+          <v-row dense class="mt-4">
+            <v-col cols="6">
+              <v-combobox v-model="editAuthors" v-model:search="authorSearch" :items="creatorNameItems" label="作者" chips multiple closable-chips density="compact" hide-details @keydown.enter.prevent="addAuthorFromSearch">
+                <template #append-inner><v-icon :icon="editLocked.has('authors')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('authors')" /></template>
+              </v-combobox>
+            </v-col>
+            <v-col cols="6">
+              <v-combobox v-model="editTranslators" v-model:search="translatorSearch" :items="creatorNameItems" label="译者" chips multiple closable-chips density="compact" hide-details @keydown.enter.prevent="addTranslatorFromSearch">
+                <template #append-inner><v-icon :icon="editLocked.has('translators')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('translators')" /></template>
+              </v-combobox>
+            </v-col>
+          </v-row>
+          <!-- Row 3: publishedDate + language + publisher -->
+          <v-row dense class="mt-4">
+            <v-col cols="4">
+              <v-text-field v-model="editForm.publishedDate" label="出版日期 (年月)" type="month" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('publishedDate')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('publishedDate')" /></template>
+              </v-text-field>
+            </v-col>
+            <v-col cols="4">
+              <v-select v-model="editForm.language" :items="allLanguages" item-title="name" item-value="code" label="语言" density="compact" hide-details clearable>
+                <template #append-inner><v-icon :icon="editLocked.has('language')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('language')" /></template>
+              </v-select>
+            </v-col>
+            <v-col cols="4">
+              <v-text-field v-model="editForm.publisher" label="出版社" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('publisher')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('publisher')" /></template>
+              </v-text-field>
+            </v-col>
+          </v-row>
+          <!-- Row 3b: mediaType -->
+          <v-row dense class="mt-4">
+            <v-col cols="6">
+              <v-select v-model="editForm.mediaType" :items="['BOOK','COMIC','VIDEO','UNKNOWN']" label="媒体类型" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('mediaType')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('mediaType')" /></template>
+              </v-select>
+            </v-col>
+          </v-row>
+          <!-- Row 4: pages + wordCount + chapterCount -->
+          <v-row dense class="mt-4">
+            <v-col cols="4">
+              <v-text-field v-model.number="editForm.pages" label="页数" type="number" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('pages')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('pages')" /></template>
+              </v-text-field>
+            </v-col>
+            <v-col cols="4">
+              <v-text-field v-model.number="editForm.wordCount" label="字数" type="number" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('wordCount')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('wordCount')" /></template>
+              </v-text-field>
+            </v-col>
+            <v-col cols="4">
+              <v-text-field v-model.number="editForm.chapterCount" label="章节数" type="number" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('chapterCount')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('chapterCount')" /></template>
+              </v-text-field>
+            </v-col>
+          </v-row>
+          <!-- Row 5: completionStatus + rating -->
+          <v-row dense class="mt-4">
+            <v-col cols="6">
+              <v-select v-model="editForm.completionStatus" :items="[{title:'连载中',value:'ongoing'},{title:'已完结',value:'completed'}]" label="连载状态" density="compact" hide-details clearable>
+                <template #append-inner><v-icon :icon="editLocked.has('completionStatus')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('completionStatus')" /></template>
+              </v-select>
+            </v-col>
+            <v-col cols="6">
+              <v-text-field v-model.number="editForm.rating" label="评分" type="number" min="0" max="10" step="0.1" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('rating')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('rating')" /></template>
+              </v-text-field>
+            </v-col>
+          </v-row>
+          <!-- Row 6: External IDs -->
+          <div class="mt-4">
+            <div class="text-caption text-disabled mb-1">外部标识</div>
+            <div v-for="(ext, i) in editExternalIds" :key="i" class="d-flex gap-2 mb-2">
+              <v-select v-model="ext.source" :items="externalIdSources" label="来源" density="compact" hide-details style="max-width:120px" />
+              <v-text-field v-model="ext.identifier" label="ID" density="compact" hide-details />
+              <v-btn icon="mdi-close" size="x-small" variant="text" color="error" @click="removeExternalId(i)" />
+            </div>
+            <v-btn size="x-small" variant="tonal" prepend-icon="mdi-plus" @click="addExternalId">添加</v-btn>
+          </div>
+          <!-- Row 8: seriesName + seriesNumber + totalBooks -->
+          <v-row dense class="mt-4">
+            <v-col cols="5">
+              <v-text-field v-model="editForm.seriesName" label="系列名" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('seriesName')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('seriesName')" /></template>
+              </v-text-field>
+            </v-col>
+            <v-col cols="3">
+              <v-text-field v-model.number="editForm.seriesNumber" label="册号" type="number" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('seriesNumber')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('seriesNumber')" /></template>
+              </v-text-field>
+            </v-col>
+            <v-col cols="4">
+              <v-text-field v-model.number="editForm.totalBooks" label="总册数" type="number" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('totalBooks')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('totalBooks')" /></template>
+              </v-text-field>
+            </v-col>
+          </v-row>
+          <!-- Row 9: coverUrl + summary -->
+          <v-row dense class="mt-4">
+            <v-col cols="12">
+              <v-text-field v-model="editForm.coverUrl" label="封面 URL" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('coverUrl')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('coverUrl')" /></template>
+              </v-text-field>
+            </v-col>
+          </v-row>
+          <v-row dense class="mt-4">
+            <v-col cols="12">
+              <v-textarea v-model="editForm.summary" label="简介" rows="3" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('summary')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('summary')" /></template>
+              </v-textarea>
+            </v-col>
+          </v-row>
+          <!-- Tags -->
+          <div class="mt-4">
+            <v-combobox v-model="editTags" :items="allTags.map((x:any)=>x.name)" label="标签" chips multiple closable-chips density="compact" hide-details>
+              <template #append-inner><v-icon :icon="editLocked.has('tags')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('tags')" /></template>
+            </v-combobox>
+          </div>
+          <!-- Categories -->
+          <div class="mt-4">
+            <v-combobox v-model="editCategories" :items="allCategories.map((x:any)=>x.name)" label="分类" chips multiple closable-chips density="compact" hide-details>
+              <template #append-inner><v-icon :icon="editLocked.has('categories')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('categories')" /></template>
+            </v-combobox>
+          </div>
         </v-card-text>
-        <v-card-actions class="dialog-footer-custom bg-black/40">
+        <v-card-actions class="mt-2">
           <v-spacer />
-          <button class="dialog-btn-secondary" @click="editDialog = false">取消</button>
-          <button class="dialog-btn-primary" @click="handleSave">确认保存</button>
+          <v-btn variant="text" @click="editDialog = false">取消</v-btn>
+          <v-btn color="primary" @click="handleSave" :loading="editSaving">保存</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -731,8 +848,7 @@ function goToAsset(id: string) {
 /* ========== Plex 级高斯模糊背景与头部 ========== */
 .hero-section {
   position: relative;
-  min-height: 480px;
-  padding: 40px 48px;
+  padding: 16px 0;
   display: flex;
   align-items: flex-end;
   overflow: hidden;
@@ -740,7 +856,10 @@ function goToAsset(id: string) {
 
 .hero-bg-container {
   position: absolute;
-  inset: -60px;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
@@ -766,41 +885,76 @@ function goToAsset(id: string) {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
   display: flex;
   gap: 40px;
   align-items: flex-start;
+  padding-top: 25px;
 }
 
-/* 返回按钮 */
-.hero-back-btn {
-  position: absolute;
-  top: -10px;
-  left: -10px;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+/* ========== 统一内容容器 ========== */
+.detail-body {
+  position: relative;
+  z-index: 1;
+  padding: 0 50px;
+}
+
+/* ========== 面包屑导航 ========== */
+.detail-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 0 0;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.breadcrumb-back-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  color: rgba(255, 255, 255, 0.7);
+  transition: all 0.2s;
+  margin-right: 4px;
+  cursor: pointer;
 }
 
-.hero-back-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
-  transform: scale(1.08);
-  border-color: rgba(255, 255, 255, 0.25);
+.breadcrumb-back-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.breadcrumb-item {
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.breadcrumb-item:hover {
+  color: #fff;
+}
+
+.breadcrumb-sep {
+  opacity: 0.35;
+}
+
+.breadcrumb-current {
+  color: rgba(255, 255, 255, 0.85);
+  font-weight: 500;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 3D 悬浮封面 */
 .hero-cover-wrapper {
   flex-shrink: 0;
   width: 250px;
-  margin-top: 35px;
 }
 
 .hero-cover {
@@ -867,7 +1021,6 @@ function goToAsset(id: string) {
 .hero-info-panel {
   flex: 1;
   min-width: 0;
-  padding-top: 30px;
 }
 
 .gold-text-spaced {
@@ -882,7 +1035,7 @@ function goToAsset(id: string) {
   font-size: 42px;
   font-weight: 900;
   color: #ffffff;
-  margin: 10px 0;
+  margin: 0 0 10px;
   line-height: 1.15;
   letter-spacing: -0.02em;
 }
@@ -1074,9 +1227,6 @@ function goToAsset(id: string) {
 /* ========== Tabs 选项卡 ========== */
 .tab-section {
   width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 48px;
 }
 
 .tab-bar-container {
@@ -1127,15 +1277,9 @@ function goToAsset(id: string) {
 }
 
 .tab-overview-grid {
-  display: grid;
-  grid-template-columns: 1fr;
+  display: flex;
+  flex-direction: column;
   gap: 30px;
-}
-
-@media (min-width: 960px) {
-  .tab-overview-grid {
-    grid-template-columns: 8fr 4fr;
-  }
 }
 
 .overview-left-column {
@@ -1608,9 +1752,7 @@ function goToAsset(id: string) {
 /* ========== 相关推荐 ========== */
 .recommendation-section {
   width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 40px 48px;
+  padding: 32px 0;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
 }
 
@@ -1793,4 +1935,7 @@ function goToAsset(id: string) {
 .delete-warning {
   border-color: rgba(239, 68, 68, 0.2) !important;
 }
+
+.lock-icon { cursor: pointer; opacity: .4; transition: opacity .15s; }
+.lock-icon:hover { opacity: 1; }
 </style>

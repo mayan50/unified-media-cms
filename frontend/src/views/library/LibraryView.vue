@@ -1,429 +1,306 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { useAssetStore } from '../../stores/asset'
+import { useRouter } from 'vue-router'
+import { getAssetSummaries } from '@/api/modules'
+
+interface AssetSummary {
+  id: string
+  title: string
+  coverUrl: string | null
+  mediaType: string | null
+  publishYear: number | null
+  authors: string | null
+  wordCount: number | null
+  completionStatus: string | null
+  categoryNames: string[] | null
+  tagNames: string[] | null
+}
 
 const router = useRouter()
-const route = useRoute()
-const assetStore = useAssetStore()
+const assets = ref<AssetSummary[]>([])
+const search = ref('')
 
-const searchText = ref('')
-const viewMode = ref<'grid' | 'list'>('grid')
-const filterVisible = ref(false)
-
-// Filter state
-const selectedCategories = ref<string[]>([])
-const selectedTags = ref<string[]>([])
-
-onMounted(async () => {
-  await assetStore.fetchAssets()
-  // Populate search from query
-  if (route.query.q) {
-    searchText.value = route.query.q as string
-  }
+const filtered = computed(() => {
+  if (!search.value) return assets.value
+  const q = search.value.toLowerCase()
+  return assets.value.filter(a =>
+    a.title?.toLowerCase().includes(q) ||
+    a.authors?.toLowerCase().includes(q)
+  )
 })
 
-const filteredAssets = computed(() => {
-  let list = assetStore.assets
-  if (searchText.value) {
-    const q = searchText.value.toLowerCase()
-    list = list.filter((a: any) => a.title?.toLowerCase().includes(q))
-  }
-  return list
-})
+function formatWordCount(n: number | null): string {
+  if (n == null) return ''
+  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M 字'
+  if (n >= 10_000) return (n / 10_000).toFixed(1).replace(/\.0$/, '') + '万 字'
+  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K 字'
+  return n + ' 字'
+}
+
+const completionLabels: Record<string, string> = {
+  completed: '已完结',
+  ongoing: '连载中',
+}
 
 function goToDetail(id: string) {
   router.push(`/asset/${id}`)
 }
 
-function getCoverUrl(asset: any) {
-  if (asset.coverUrl) return asset.coverUrl
-  // Generate a deterministic placeholder color based on title
-  const colors = ['#7c5cfc', '#e94560', '#3dd68c', '#f0a840', '#5b8def', '#d946a8', '#14b8a6']
-  const idx = asset.title ? asset.title.charCodeAt(0) % colors.length : 0
-  const c = colors[idx]
-  const text = asset.title?.substring(0, 2) || 'B'
-  return `https://placehold.co/200x280/${c.replace('#','')}/ffffff?text=${encodeURIComponent(text)}&font=inter`
-}
-
-// Context menu
-const contextMenuVisible = ref(false)
-const contextMenuAsset = ref<any>(null)
-const contextMenuPos = ref({ x: 0, y: 0 })
-
-function showContextMenu(asset: any, event: MouseEvent) {
-  event.preventDefault()
-  event.stopPropagation()
-  contextMenuAsset.value = asset
-  contextMenuPos.value = { x: event.clientX, y: event.clientY }
-  contextMenuVisible.value = true
-}
-
-function closeContextMenu() {
-  contextMenuVisible.value = false
-}
+onMounted(async () => {
+  try {
+    const { data } = await getAssetSummaries()
+    assets.value = data || []
+  } catch (e) {
+    console.error('Failed to load asset summaries', e)
+  }
+})
 </script>
 
 <template>
-  <div class="library-view" @click="closeContextMenu">
-    <!-- Title Bar -->
-    <div class="library-titlebar">
-      <div class="titlebar-left">
-        <h2 class="titlebar-heading">All Books</h2>
-        <span class="titlebar-count">{{ filteredAssets.length }} 项</span>
-      </div>
-      <div class="titlebar-right">
-        <v-text-field
-          v-model="searchText"
-          placeholder="过滤..."
-          prepend-inner-icon="mdi-magnify"
-          hide-details
-          density="compact"
-          clearable
-          class="filter-input"
-        />
-        <div class="view-toggle">
-          <button :class="{ active: viewMode === 'grid' }" @click="viewMode = 'grid'">
-            <v-icon icon="mdi-view-grid" size="small" />
-          </button>
-          <button :class="{ active: viewMode === 'list' }" @click="viewMode = 'list'">
-            <v-icon icon="mdi-view-list" size="small" />
-          </button>
-        </div>
-      </div>
+  <div class="lib-page">
+    <!-- Header -->
+    <div class="lib-header">
+      <h1 class="lib-title">📚 媒体库</h1>
+      <v-text-field
+        v-model="search"
+        placeholder="搜索标题或作者…"
+        prepend-inner-icon="mdi-magnify"
+        density="compact"
+        variant="outlined"
+        hide-details
+        class="lib-search"
+        clearable
+      />
     </div>
 
-    <!-- Grid View -->
-    <div v-if="viewMode === 'grid'" class="poster-grid">
-      <v-progress-linear v-if="assetStore.loading" indeterminate color="primary" class="grid-loader" />
+    <!-- Grid -->
+    <div class="lib-grid">
       <div
-        v-for="asset in filteredAssets"
-        :key="asset.id"
-        class="poster-card"
-        @click="goToDetail(asset.id)"
+        v-for="a in filtered"
+        :key="a.id"
+        class="lib-card"
+        @click="goToDetail(a.id)"
       >
-        <div class="card-cover">
-          <img :src="getCoverUrl(asset)" :alt="asset.title" loading="lazy" />
-          <div class="card-overlay">
-            <button class="card-more" @click.stop="showContextMenu(asset, $event)">
-              <v-icon icon="mdi-dots-horizontal" size="14" />
-            </button>
+        <!-- 封面 -->
+        <div class="lib-card-cover">
+          <img
+            v-if="a.coverUrl"
+            :src="a.coverUrl"
+            :alt="a.title"
+            referrerpolicy="no-referrer"
+          />
+          <div v-else class="lib-card-placeholder">
+            <v-icon icon="mdi-book-open-page-variant-outline" size="36" color="white" />
+          </div>
+          <!-- 底部渐变遮罩 -->
+          <div class="lib-card-gradient" />
+          <!-- 连载状态角标 -->
+          <span v-if="a.completionStatus" class="lib-card-badge">
+            {{ completionLabels[a.completionStatus] || a.completionStatus }}
+          </span>
+        </div>
+
+        <!-- 信息区 -->
+        <div class="lib-card-body">
+          <div class="lib-card-title" :title="a.title || ''">{{ a.title || '未命名' }}</div>
+          <div class="lib-card-author">
+            <v-icon icon="mdi-account-edit" size="13" color="secondary" />
+            <span>{{ a.authors || '佚名' }}</span>
+          </div>
+          <div class="lib-card-words">
+            <v-icon icon="mdi-text-box-outline" size="13" color="secondary" />
+            {{ a.wordCount ? formatWordCount(a.wordCount) : '未统计字数' }}
+          </div>
+          <div class="lib-card-tags">
+            <template v-if="a.categoryNames?.length">
+              <span
+                v-for="cat in a.categoryNames.slice(0, 3)"
+                :key="cat"
+                class="lib-card-tag"
+              >{{ cat }}</span>
+            </template>
+            <span v-else class="lib-card-tag lib-card-tag-empty">未分类</span>
           </div>
         </div>
-        <div class="card-title">{{ asset.title }}</div>
       </div>
 
-      <div v-if="!assetStore.loading && filteredAssets.length === 0" class="empty-grid">
-        <v-icon icon="mdi-folder-open-outline" size="48" color="secondary" class="mb-2" />
-        <div class="text-caption text-disabled">暂无资产</div>
+      <!-- 空状态 -->
+      <div v-if="filtered.length === 0 && assets.length > 0" class="lib-empty">
+        <v-icon icon="mdi-magnify-close" size="48" color="secondary" />
+        <p>未找到匹配的作品</p>
+      </div>
+      <div v-if="assets.length === 0" class="lib-empty">
+        <v-icon icon="mdi-bookshelf" size="48" color="secondary" />
+        <p>媒体库还是空的，去添加一些作品吧</p>
       </div>
     </div>
-
-    <!-- List View -->
-    <div v-else class="asset-list">
-      <v-progress-linear v-if="assetStore.loading" indeterminate color="primary" class="mb-2" />
-      <div
-        v-for="asset in filteredAssets"
-        :key="asset.id"
-        class="list-item"
-        @click="goToDetail(asset.id)"
-      >
-        <div class="list-cover">
-          <img :src="getCoverUrl(asset)" :alt="asset.title" loading="lazy" />
-        </div>
-        <div class="list-info">
-          <div class="list-title">{{ asset.title }}</div>
-          <div class="list-meta">
-            <span>{{ asset.mediaType }}</span>
-            <span v-if="asset.publishYear"> · {{ asset.publishYear }}</span>
-          </div>
-          <div class="list-summary" v-if="asset.summary">{{ asset.summary.substring(0, 120) }}{{ asset.summary.length > 120 ? '...' : '' }}</div>
-        </div>
-        <div class="list-actions">
-          <v-btn icon="mdi-pencil" size="small" variant="plain" @click.stop="goToDetail(asset.id)" />
-        </div>
-      </div>
-
-      <div v-if="!assetStore.loading && filteredAssets.length === 0" class="empty-grid">
-        <v-icon icon="mdi-folder-open-outline" size="48" color="secondary" class="mb-2" />
-        <div class="text-caption text-disabled">暂无资产</div>
-      </div>
-    </div>
-
-    <!-- Context Menu Overlay -->
-    <Teleport to="body">
-      <div v-if="contextMenuVisible" class="context-menu-overlay" @click="closeContextMenu" @contextmenu.prevent="closeContextMenu">
-        <div
-          class="context-menu"
-          :style="{ left: contextMenuPos.x + 'px', top: contextMenuPos.y + 'px' }"
-          @click.stop
-        >
-          <div class="ctx-item" @click="contextMenuAsset && goToDetail(contextMenuAsset.id); closeContextMenu()">
-            <v-icon icon="mdi-pencil" size="14" class="mr-2" /> 查看详情
-          </div>
-        </div>
-      </div>
-    </Teleport>
   </div>
 </template>
 
 <style scoped>
-.library-view {
-  padding: 20px 24px;
-  height: 100%;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
+.lib-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px;
 }
 
-/* ========== Title Bar ========== */
-.library-titlebar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.titlebar-left {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.titlebar-heading {
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.titlebar-count {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.titlebar-right {
+.lib-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.filter-input {
-  width: 200px;
-}
-
-.view-toggle {
-  display: flex;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.view-toggle button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 28px;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.view-toggle button:hover {
-  color: var(--text-primary);
-}
-.view-toggle button.active {
-  background: var(--accent);
-  color: #fff;
-}
-
-/* ========== Grid View ========== */
-.poster-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 16px;
-  align-content: start;
-  flex: 1;
+  margin-bottom: 24px;
 }
 
-.poster-card {
-  cursor: pointer;
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-.poster-card:hover {
-  transform: translateY(-3px) scale(1.02);
+.lib-title {
+  font-size: 24px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-.card-cover {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 2/3;
-  border-radius: 8px;
+.lib-search {
+  max-width: 320px;
+}
+
+/* ── Grid ── */
+.lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 20px;
+}
+
+/* ── Card ── */
+.lib-card {
+  border-radius: 12px;
   overflow: hidden;
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-card);
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 2px 8px rgba(0,0,0,.08);
+  cursor: pointer;
+  transition: transform .2s, box-shadow .2s;
+}
+.lib-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 24px rgba(0,0,0,.15);
 }
 
-.card-cover img {
+/* ── Cover ── */
+.lib-card-cover {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+}
+
+.lib-card-cover img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.card-overlay {
+.lib-card-placeholder {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, rgba(0,0,0,0.6) 0%, transparent 50%);
-  opacity: 0;
-  transition: opacity 0.2s;
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  padding: 8px;
-}
-
-.poster-card:hover .card-overlay {
-  opacity: 1;
-}
-
-.card-more {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 6px;
-  background: rgba(255,255,255,0.15);
-  backdrop-filter: blur(4px);
-  color: #fff;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.card-more:hover {
-  background: rgba(255,255,255,0.3);
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 }
 
-.card-title {
-  margin-top: 8px;
+.lib-card-gradient {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 50%;
+  background: linear-gradient(to top, rgba(0,0,0,.55), transparent);
+  pointer-events: none;
+}
+
+.lib-card-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(0,0,0,.5);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+/* ── Body ── */
+.lib-card-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lib-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-card-author {
   font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
+  color: rgb(var(--v-theme-secondary));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lib-card-words {
+  font-size: 11px;
+  color: rgb(var(--v-theme-secondary));
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.lib-card-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lib-card-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgba(124,92,252,.12);
+  color: rgb(var(--v-theme-primary));
+  border: 1px solid rgba(124,92,252,.25);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 0 2px;
+  max-width: 72px;
+}
+.lib-card-tag-empty {
+  background: rgb(var(--v-theme-surface-variant));
+  color: rgb(var(--v-theme-secondary));
+  border-color: rgb(var(--v-border-color));
+  opacity: .65;
 }
 
-.empty-grid {
+/* ── Empty ── */
+.lib-empty {
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 60px 0;
-  min-height: 50vh;
-}
-
-/* ========== List View ========== */
-.asset-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-
-.list-item {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-.list-item:hover {
-  background: var(--bg-hover);
-}
-
-.list-cover {
-  width: 40px;
-  height: 56px;
-  border-radius: 4px;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: var(--bg-elevated);
-}
-.list-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.list-info {
-  flex: 1;
-  min-width: 0;
-}
-.list-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.list-meta {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-.list-summary {
-  font-size: 12px;
-  color: var(--text-muted);
-  margin-top: 4px;
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.list-actions {
-  flex-shrink: 0;
-}
-
-/* ========== Context Menu ========== */
-.context-menu-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-}
-.context-menu {
-  position: fixed;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  padding: 4px;
-  min-width: 160px;
-  box-shadow: var(--shadow-float);
-  z-index: 10000;
-}
-.ctx-item {
-  display: flex;
-  align-items: center;
   gap: 8px;
-  padding: 8px 12px;
-  border-radius: 5px;
-  font-size: 13px;
-  color: var(--text-primary);
-  cursor: pointer;
-  transition: background 0.12s;
-}
-.ctx-item:hover {
-  background: var(--bg-hover);
+  padding: 60px 0;
+  color: rgb(var(--v-theme-secondary));
+  font-size: 14px;
 }
 </style>
