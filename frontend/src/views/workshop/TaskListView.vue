@@ -127,7 +127,7 @@ const tableHeaders = [
 
     <!-- Card View -->
     <div v-if="viewMode==='card'" class="page-cards">
-      <div v-for="t in tasks" :key="t.id" class="page-card task-card" @click="router.push(`/workshop/tasks/${t.id}`)">
+      <div v-for="t in tasks" :key="t.id" class="page-card task-card" @click="router.push(`/workshop/pipeline/tasks/${t.id}`)">
         <div class="task-card-inner">
           <div class="task-card-cover">
             <img :src="getCoverUrl(t)" :alt="getDisplayName(t)" referrerpolicy="no-referrer" />
@@ -182,7 +182,7 @@ const tableHeaders = [
     <div v-else class="page-body">
       <div class="page-table-wrap">
         <v-data-table :items="tasks" :headers="tableHeaders" hover density="compact"
-          @click:row="(_: any, row: any) => router.push(`/workshop/tasks/${row.item.id}`)">
+          @click:row="(_: any, row: any) => router.push(`/workshop/pipeline/tasks/${row.item.id}`)">
           <template #item.filePath="{ item }">
             <span class="task-table-file">{{ item.filePath?.split('/').pop() || '-' }}</span>
           </template>

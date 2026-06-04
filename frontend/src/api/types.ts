@@ -108,7 +108,7 @@ export interface AssetDetailResponse {
   mediaReviews: MediaReview[]
 }
 
-export interface BatchJob {
+export interface PipelineJob {
   id: string
   name: string | null
   templateId: string | null
@@ -138,7 +138,7 @@ export interface JobUpdateRequest {
   outputStorageNodeId?: string | null
 }
 
-export interface BatchTask {
+export interface PipelineTask {
   id: string
   jobId: string
   filePath: string | null
@@ -151,7 +151,7 @@ export interface BatchTask {
   updatedAt: string
 }
 
-export interface TaskNodeLog {
+export interface PipelineTaskNodeLog {
   id: string
   taskId: string
   nodeName: string
@@ -166,14 +166,14 @@ export interface TaskNodeLog {
 }
 
 export interface TaskDetailResponse {
-  task: BatchTask
+  task: PipelineTask
   asset: { id: string; title: string } | null
   bookDetail: BookDetail | null
   creators: Array<{ id: string; name: string; role: string }>
   tags: Array<{ id: string; name: string }>
   categories: Array<{ id: string; name: string; mediaType: string }>
   externalIds: Array<{ id: string; source: string; identifier: string }>
-  nodeLogs: TaskNodeLog[]
+  nodeLogs: PipelineTaskNodeLog[]
 }
 
 export interface BookDetail {

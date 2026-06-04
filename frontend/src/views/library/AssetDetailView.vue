@@ -671,6 +671,19 @@ function goToAsset(id: string) {
               </v-text-field>
             </v-col>
           </v-row>
+          <!-- Row 1b: originalTitle + tagline -->
+          <v-row dense class="mt-4">
+            <v-col cols="6">
+              <v-text-field v-model="editForm.originalTitle" label="原标题/外文名" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('originalTitle')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('originalTitle')" /></template>
+              </v-text-field>
+            </v-col>
+            <v-col cols="6">
+              <v-text-field v-model="editForm.tagline" label="一句话简介" density="compact" hide-details>
+                <template #append-inner><v-icon :icon="editLocked.has('tagline')?'mdi-lock':'mdi-lock-open-variant'" size="16" class="lock-icon" @click.stop="toggleLock('tagline')" /></template>
+              </v-text-field>
+            </v-col>
+          </v-row>
           <!-- Row 2: authors + translators -->
           <v-row dense class="mt-4">
             <v-col cols="6">
@@ -974,6 +987,7 @@ function goToAsset(id: string) {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center;
 }
 
 .hero-cover:hover {
@@ -987,8 +1001,8 @@ function goToAsset(id: string) {
 /* 流媒体评分角标 */
 .hero-rating-badge {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 8px;
+  right: 8px;
   background: rgba(9, 11, 14, 0.85);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(245, 158, 11, 0.3);

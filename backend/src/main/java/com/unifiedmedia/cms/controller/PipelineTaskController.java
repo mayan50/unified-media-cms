@@ -1,9 +1,9 @@
 package com.unifiedmedia.cms.controller;
 
-import com.unifiedmedia.cms.entity.Task;
-import com.unifiedmedia.cms.entity.TaskNodeLog;
-import com.unifiedmedia.cms.service.BatchJobService;
-import com.unifiedmedia.cms.service.TaskService;
+import com.unifiedmedia.cms.entity.PipelineTask;
+import com.unifiedmedia.cms.entity.PipelineTaskNodeLog;
+import com.unifiedmedia.cms.service.PipelineJobService;
+import com.unifiedmedia.cms.service.PipelineTaskService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -13,12 +13,12 @@ import java.util.Map;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/tasks")
+@RequestMapping("/api/pipeline/tasks")
 @RequiredArgsConstructor
-public class TaskController {
+public class PipelineTaskController {
 
-    private final TaskService taskService;
-    private final BatchJobService jobService;
+    private final PipelineTaskService taskService;
+    private final PipelineJobService jobService;
 
     @GetMapping
     public ResponseEntity<Map<String, Object>> listAllTasks(
@@ -31,12 +31,12 @@ public class TaskController {
     }
 
     @GetMapping("/{taskId}")
-    public ResponseEntity<Task> getTask(@PathVariable UUID taskId) {
+    public ResponseEntity<PipelineTask> getTask(@PathVariable UUID taskId) {
         return taskService.getTask(taskId).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/{taskId}/logs")
-    public ResponseEntity<List<TaskNodeLog>> getTaskNodeLogs(@PathVariable UUID taskId) {
+    public ResponseEntity<List<PipelineTaskNodeLog>> getTaskNodeLogs(@PathVariable UUID taskId) {
         return ResponseEntity.ok(taskService.getTaskNodeLogs(taskId));
     }
 

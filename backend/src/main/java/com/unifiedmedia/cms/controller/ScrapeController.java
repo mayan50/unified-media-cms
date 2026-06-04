@@ -3,14 +3,14 @@ package com.unifiedmedia.cms.controller;
 import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.BookDetail;
 import com.unifiedmedia.cms.entity.MediaDetail;
-import com.unifiedmedia.cms.entity.Task;
+import com.unifiedmedia.cms.entity.PipelineTask;
 import com.unifiedmedia.cms.enums.ScrapeStatus;
-import com.unifiedmedia.cms.enums.TaskStatus;
+import com.unifiedmedia.cms.enums.PipelineTaskStatus;
 import com.unifiedmedia.cms.pipeline.core.AssetDraft;
 import com.unifiedmedia.cms.pipeline.core.MediaDetailDraft;
 import com.unifiedmedia.cms.pipeline.core.ScraperSearchRequest;
 import com.unifiedmedia.cms.pipeline.core.ScraperSearchResult;
-import com.unifiedmedia.cms.pipeline.engine.FileTaskLifecycleManager;
+import com.unifiedmedia.cms.pipeline.engine.PipelineFileTaskLifecycleManager;
 import com.unifiedmedia.cms.pipeline.mapper.AssetDraftMapper;
 import com.unifiedmedia.cms.pipeline.mapper.MediaDetailDraftMapper;
 import com.unifiedmedia.cms.pipeline.orchestrator.PipelineOrchestrator;
@@ -18,7 +18,7 @@ import com.unifiedmedia.cms.pipeline.spi.ScraperSearchProvider;
 import com.unifiedmedia.cms.plugin.SearchProviderRegistry;
 import com.unifiedmedia.cms.repository.AssetRepository;
 import com.unifiedmedia.cms.repository.BookDetailRepository;
-import com.unifiedmedia.cms.repository.TaskRepository;
+import com.unifiedmedia.cms.repository.PipelineTaskRepository;
 import com.unifiedmedia.cms.pipeline.sync.AssetSyncService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +36,7 @@ import java.util.*;
 public class ScrapeController {
 
     private final SearchProviderRegistry searchProviderRegistry;
-    private final TaskRepository taskRepository;
+    private final PipelineTaskRepository taskRepository;
     private final AssetRepository assetRepository;
     private final BookDetailRepository bookDetailRepository;
     private final AssetSyncService assetSyncService;
@@ -45,7 +45,7 @@ public class ScrapeController {
     private final PipelineOrchestrator orchestrator;
     private final TransactionTemplate txTemplate;
     private final ObjectMapper objectMapper;
-    private final FileTaskLifecycleManager lifecycleManager;
+    private final PipelineFileTaskLifecycleManager lifecycleManager;
 
     @PostMapping("/search")
     public ResponseEntity<?> search(@RequestBody SearchRequest body) {
@@ -153,22 +153,22 @@ public class ScrapeController {
     }
 
     /**
-     * 恢复暂停的任务 — 通过 FileTaskLifecycleManager 触发断点续跑
+     * 恢复暂停的任务 — 通过 PipelineFileTaskLifecycleManager 触发断点续跑
      */
     @PostMapping("/tasks/{taskId}/resume")
     public ResponseEntity<?> resumeTask(@PathVariable UUID taskId) {
-        Optional<Task> optTask = taskRepository.findById(taskId);
+        Optional<PipelineTask> optTask = taskRepository.findById(taskId);
         if (optTask.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
 
-        Task task = optTask.get();
-        if (!TaskStatus.PENDING_ARBITRATION.name().equals(task.getStatus())) {
+        PipelineTask task = optTask.get();
+        if (!PipelineTaskStatus.PENDING_ARBITRATION.name().equals(task.getStatus())) {
             return ResponseEntity.badRequest().body(Map.of("error",
-                    "Task is not in PENDING_ARBITRATION state: " + task.getStatus()));
+                    "PipelineTask is not in PENDING_ARBITRATION state: " + task.getStatus()));
         }
 
-        task.setStatus(TaskStatus.PENDING.name());
+        task.setStatus(PipelineTaskStatus.PENDING.name());
         task.setScrapeStatus(ScrapeStatus.ARBITRATION_RESOLVED.name());
         task.setManualOverride(true);
         taskRepository.save(task);
@@ -181,7 +181,7 @@ public class ScrapeController {
             return ResponseEntity.internalServerError().body(Map.of("error", "Failed to trigger resume: " + e.getMessage()));
         }
 
-        return ResponseEntity.ok(Map.of("success", true, "message", "Task queued for resume"));
+        return ResponseEntity.ok(Map.of("success", true, "message", "PipelineTask queued for resume"));
     }
 
     /**
@@ -189,12 +189,12 @@ public class ScrapeController {
      */
     @GetMapping("/tasks/{taskId}/candidates")
     public ResponseEntity<?> getCandidates(@PathVariable UUID taskId) {
-        Optional<Task> optTask = taskRepository.findById(taskId);
+        Optional<PipelineTask> optTask = taskRepository.findById(taskId);
         if (optTask.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
 
-        Task task = optTask.get();
+        PipelineTask task = optTask.get();
         if (task.getArbitrationData() == null || task.getArbitrationData().isBlank()) {
             return ResponseEntity.ok(List.of());
         }

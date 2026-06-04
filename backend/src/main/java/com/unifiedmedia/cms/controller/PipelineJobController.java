@@ -1,10 +1,10 @@
 package com.unifiedmedia.cms.controller;
 
 import com.unifiedmedia.cms.dto.JobSubmitRequest;
-import com.unifiedmedia.cms.entity.BatchJob;
-import com.unifiedmedia.cms.service.BatchJobService;
+import com.unifiedmedia.cms.entity.PipelineJob;
+import com.unifiedmedia.cms.service.PipelineJobService;
 import com.unifiedmedia.cms.pipeline.engine.PipelineGraphParser;
-import com.unifiedmedia.cms.service.TaskService;
+import com.unifiedmedia.cms.service.PipelineTaskService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -12,16 +12,16 @@ import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
 @RestController
-@RequestMapping("/api/jobs")
+@RequestMapping("/api/pipeline/jobs")
 @RequiredArgsConstructor
-public class BatchJobController {
+public class PipelineJobController {
 
-    private final BatchJobService jobService;
-    private final TaskService taskService;
+    private final PipelineJobService jobService;
+    private final PipelineTaskService taskService;
     private final PipelineGraphParser graphParser;
 
     @PostMapping
-    public ResponseEntity<BatchJob> createJob(@RequestBody JobSubmitRequest req) {
+    public ResponseEntity<PipelineJob> createJob(@RequestBody JobSubmitRequest req) {
         return ResponseEntity.ok(jobService.submitJob(req.getName(), req.getTemplateId(), req.getInputPath(), req.getOutputPath()));
     }
 
@@ -50,7 +50,7 @@ public class BatchJobController {
     }
 
     @PutMapping("/{jobId}")
-    public ResponseEntity<BatchJob> updateJob(@PathVariable UUID jobId, @RequestBody Map<String, Object> body) {
+    public ResponseEntity<PipelineJob> updateJob(@PathVariable UUID jobId, @RequestBody Map<String, Object> body) {
         jobService.updateJob(jobId, body);
         return jobService.getJob(jobId).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
@@ -79,7 +79,7 @@ public class BatchJobController {
     }
 
     @GetMapping("/{jobId}")
-    public ResponseEntity<BatchJob> getJob(@PathVariable UUID jobId) {
+    public ResponseEntity<PipelineJob> getJob(@PathVariable UUID jobId) {
         return jobService.getJob(jobId).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 

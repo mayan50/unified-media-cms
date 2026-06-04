@@ -23,13 +23,13 @@ import java.util.*;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class TaskContextFactory {
+public class PipelineTaskContextFactory {
 
     private final AssetRepository assetRepository;
     private final AssetCreatorRepository assetCreatorRepository;
     private final CreatorRepository creatorRepository;
     private final BookDetailRepository bookDetailRepository;
-    private final TaskRepository taskRepository;
+    private final PipelineTaskRepository taskRepository;
     private final AssetDraftMapper assetDraftMapper;
     private final MediaDetailDraftMapper mediaDetailDraftMapper;
 
@@ -62,16 +62,16 @@ public class TaskContextFactory {
      * 标记 dataSource=MANUAL，设置 globalConfigs（outputPath 等）。
      */
     @Transactional
-    public PipelineTaskContext buildContextForResume(Task task, BatchJob job) {
+    public PipelineTaskContext buildContextForResume(PipelineTask task, PipelineJob job) {
         UUID assetId = task.getAssetId();
         if (assetId == null) {
-            log.error("[TaskContextFactory] Task {} has no assetId, cannot resume", task.getId());
+            log.error("[PipelineTaskContextFactory] PipelineTask {} has no assetId, cannot resume", task.getId());
             return null;
         }
 
         Asset asset = assetRepository.findById(assetId).orElse(null);
         if (asset == null) {
-            log.error("[TaskContextFactory] Asset {} not found, cannot resume", assetId);
+            log.error("[PipelineTaskContextFactory] Asset {} not found, cannot resume", assetId);
             return null;
         }
 
@@ -118,12 +118,12 @@ public class TaskContextFactory {
     }
 
     private Asset findOrCreateAsset(UUID jobId, VfsFile file) {
-        List<Task> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
+        List<PipelineTask> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
         for (int i = tasks.size() - 1; i >= 0; i--) {
             String remotePath = file.getRemotePath();
             String taskFilePath = tasks.get(i).getFilePath();
             if (remotePath != null && remotePath.equals(taskFilePath)) {
-                Task prev = tasks.get(i);
+                PipelineTask prev = tasks.get(i);
                 if (prev.getAssetId() != null) {
                     return assetRepository.findById(prev.getAssetId()).orElseGet(() -> createAsset(file));
                 }

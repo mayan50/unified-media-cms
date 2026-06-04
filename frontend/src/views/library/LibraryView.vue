@@ -139,8 +139,8 @@ onMounted(async () => {
 
 <style scoped>
 .lib-page {
-  max-width: 1200px;
-  margin: 0 auto;
+  max-width: 100%;
+  margin: 0;
   padding: 24px;
 }
 

@@ -1,7 +1,7 @@
 package com.unifiedmedia.cms.pipeline.engine;
 
-import com.unifiedmedia.cms.entity.BatchJob;
-import com.unifiedmedia.cms.entity.Task;
+import com.unifiedmedia.cms.entity.PipelineJob;
+import com.unifiedmedia.cms.entity.PipelineTask;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
 import com.unifiedmedia.cms.pipeline.mapper.AssetDraftMapper;
@@ -9,9 +9,9 @@ import com.unifiedmedia.cms.pipeline.mapper.MediaDetailDraftMapper;
 import com.unifiedmedia.cms.pipeline.orchestrator.PipelineOrchestrator;
 import com.unifiedmedia.cms.pipeline.payload.NodeExecutionResult;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
-import com.unifiedmedia.cms.repository.BatchJobRepository;
+import com.unifiedmedia.cms.repository.PipelineJobRepository;
 import com.unifiedmedia.cms.repository.BookDetailRepository;
-import com.unifiedmedia.cms.repository.TaskRepository;
+import com.unifiedmedia.cms.repository.PipelineTaskRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -28,15 +28,15 @@ import java.util.*;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class FileTaskLifecycleManager {
+public class PipelineFileTaskLifecycleManager {
 
-    private final TaskContextFactory contextFactory;
-    private final TaskLogManager logManager;
+    private final PipelineTaskContextFactory contextFactory;
+    private final PipelineTaskLogManager logManager;
     private final PipelineOrchestrator orchestrator;
     private final PipelineGraphParser graphParser;
     private final NodeRegistry nodeRegistry;
-    private final TaskRepository taskRepository;
-    private final BatchJobRepository batchJobRepository;
+    private final PipelineTaskRepository taskRepository;
+    private final PipelineJobRepository batchJobRepository;
     private final AssetDraftMapper assetDraftMapper;
     private final MediaDetailDraftMapper mediaDetailDraftMapper;
     private final BookDetailRepository bookDetailRepository;
@@ -57,7 +57,7 @@ public class FileTaskLifecycleManager {
             logManager.saveNodeResults(jobId, ctx, results);
             logManager.saveFinalStatus(jobId, ctx);
         } catch (Exception e) {
-            log.error("[LifecycleManager] Task failed for file: {}", file.getFileName(), e);
+            log.error("[LifecycleManager] PipelineTask failed for file: {}", file.getFileName(), e);
             if (ctx != null) logManager.saveFailLog(ctx.getTaskId(), e.getMessage());
         }
     }
@@ -76,14 +76,14 @@ public class FileTaskLifecycleManager {
     public void resumeTask(UUID taskId) {
         log.info("[LifecycleManager] Resuming task: {}", taskId);
 
-        Task task = taskRepository.findById(taskId).orElse(null);
+        PipelineTask task = taskRepository.findById(taskId).orElse(null);
         if (task == null) {
-            log.error("[LifecycleManager] Task not found: {}", taskId);
+            log.error("[LifecycleManager] PipelineTask not found: {}", taskId);
             return;
         }
 
         UUID jobId = task.getJobId();
-        BatchJob job = batchJobRepository.findById(jobId).orElse(null);
+        PipelineJob job = batchJobRepository.findById(jobId).orElse(null);
         if (job == null) {
             log.error("[LifecycleManager] Job not found: {}", jobId);
             return;
@@ -139,9 +139,9 @@ public class FileTaskLifecycleManager {
             logManager.saveNodeResults(jobId, ctx, results);
             logManager.saveFinalStatus(jobId, ctx);
 
-            log.info("[LifecycleManager] Task {} resumed successfully", taskId);
+            log.info("[LifecycleManager] PipelineTask {} resumed successfully", taskId);
         } catch (Exception e) {
-            log.error("[LifecycleManager] Task {} resume failed", taskId, e);
+            log.error("[LifecycleManager] PipelineTask {} resume failed", taskId, e);
             logManager.saveFailLog(taskId, e.getMessage());
         }
     }

@@ -2,7 +2,7 @@ package com.unifiedmedia.cms.pipeline.orchestrator;
 
 import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.MediaDetail;
-import com.unifiedmedia.cms.entity.Task;
+import com.unifiedmedia.cms.entity.PipelineTask;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
 import com.unifiedmedia.cms.pipeline.payload.NodeExecutionResult;
@@ -10,7 +10,7 @@ import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
 import com.unifiedmedia.cms.pipeline.payload.ScrapeCandidate;
 import com.unifiedmedia.cms.repository.AssetRepository;
 import com.unifiedmedia.cms.repository.BookDetailRepository;
-import com.unifiedmedia.cms.repository.TaskRepository;
+import com.unifiedmedia.cms.repository.PipelineTaskRepository;
 import com.unifiedmedia.cms.pipeline.mapper.AssetDraftMapper;
 import com.unifiedmedia.cms.pipeline.mapper.MediaDetailDraftMapper;
 import com.unifiedmedia.cms.pipeline.sync.AssetSyncService;
@@ -30,7 +30,7 @@ public class PipelineOrchestrator {
     private final TransactionTemplate txTemplate;
     private final AssetRepository assetRepository;
     private final BookDetailRepository bookDetailRepository;
-    private final TaskRepository taskRepository;
+    private final PipelineTaskRepository taskRepository;
     private final AssetDraftMapper assetDraftMapper;
     private final MediaDetailDraftMapper detailDraftMapper;
     private final AssetSyncService assetSyncService;

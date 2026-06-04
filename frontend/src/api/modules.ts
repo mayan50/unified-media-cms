@@ -22,25 +22,25 @@ export const updateAssetFull = (id: string, data: any) => api.put(`/assets/${id}
 export const deleteAsset = (id: string) => api.delete(`/assets/${id}`)
 
 // === Jobs ===
-export const getJobs = (params?: any) => api.get('/jobs', { params })
-export const getJob = (id: string) => api.get(`/jobs/${id}`)
-export const createJob = (data: any) => api.post('/jobs', data)
-export const startJob = (id: string) => api.post(`/jobs/${id}/start`)
-export const continueJob = (id: string) => api.post(`/jobs/${id}/continue`)
-export const stopJob = (id: string) => api.post(`/jobs/${id}/stop`)
-export const resetJob = (id: string) => api.post(`/jobs/${id}/reset`)
-export const updateJob = (id: string, data: any) => api.put(`/jobs/${id}`, data)
-export const deleteJob = (id: string, params?: any) => api.delete(`/jobs/${id}`, { params })
-export const getJobPendingCount = () => api.get('/jobs/count')
+export const getJobs = (params?: any) => api.get('/pipeline/jobs', { params })
+export const getJob = (id: string) => api.get(`/pipeline/jobs/${id}`)
+export const createJob = (data: any) => api.post('/pipeline/jobs', data)
+export const startJob = (id: string) => api.post(`/pipeline/jobs/${id}/start`)
+export const continueJob = (id: string) => api.post(`/pipeline/jobs/${id}/continue`)
+export const stopJob = (id: string) => api.post(`/pipeline/jobs/${id}/stop`)
+export const resetJob = (id: string) => api.post(`/pipeline/jobs/${id}/reset`)
+export const updateJob = (id: string, data: any) => api.put(`/pipeline/jobs/${id}`, data)
+export const deleteJob = (id: string, params?: any) => api.delete(`/pipeline/jobs/${id}`, { params })
+export const getJobPendingCount = () => api.get('/pipeline/jobs/count')
 
 // === Tasks ===
-export const getJobTasks = (jobId: string, page = 1, size = 50) => api.get(`/jobs/${jobId}/tasks`, { params: { page, size } })
-export const getTasks = (params?: any) => api.get('/tasks', { params })
-export const getTask = (id: string) => api.get(`/tasks/${id}`)
-export const getTaskDetail = (id: string) => api.get(`/tasks/${id}/detail`)
-export const retryTask = (id: string) => api.post(`/tasks/${id}/retry`)
+export const getJobTasks = (jobId: string, page = 1, size = 50) => api.get(`/pipeline/jobs/${jobId}/tasks`, { params: { page, size } })
+export const getTasks = (params?: any) => api.get('/pipeline/tasks', { params })
+export const getTask = (id: string) => api.get(`/pipeline/tasks/${id}`)
+export const getTaskDetail = (id: string) => api.get(`/pipeline/tasks/${id}/detail`)
+export const retryTask = (id: string) => api.post(`/pipeline/tasks/${id}/retry`)
 export const deleteTask = (taskId: string, deleteAsset = false, deleteSourceFiles = false) =>
-  api.delete(`/tasks/${taskId}`, { params: { deleteAsset, deleteSourceFiles } })
+  api.delete(`/pipeline/tasks/${taskId}`, { params: { deleteAsset, deleteSourceFiles } })
 
 
 // === Nodes ===

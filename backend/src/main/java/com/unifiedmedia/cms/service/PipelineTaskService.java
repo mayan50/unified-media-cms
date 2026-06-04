@@ -14,10 +14,10 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class TaskService {
+public class PipelineTaskService {
 
-    private final TaskRepository taskRepository;
-    private final TaskNodeLogRepository taskNodeLogRepository;
+    private final PipelineTaskRepository taskRepository;
+    private final PipelineTaskNodeLogRepository taskNodeLogRepository;
     private final AssetRepository assetRepository;
     private final AssetFileRepository assetFileRepository;
     private final BookDetailRepository bookDetailRepository;
@@ -30,11 +30,11 @@ public class TaskService {
 
     // ==================== 查询 ====================
 
-    public Optional<Task> getTask(UUID id) {
+    public Optional<PipelineTask> getTask(UUID id) {
         return taskRepository.findById(id);
     }
 
-    public List<TaskNodeLog> getTaskNodeLogs(UUID taskId) {
+    public List<PipelineTaskNodeLog> getTaskNodeLogs(UUID taskId) {
         return taskNodeLogRepository.findByTaskIdOrderByStartTimeAsc(taskId);
     }
 
@@ -49,11 +49,11 @@ public class TaskService {
         var all = stream.toList();
         int total = all.size();
         int from = (page - 1) * size, to = Math.min(from + size, total);
-        List<Task> pageItems = from < total ? all.subList(from, to) : List.of();
+        List<PipelineTask> pageItems = from < total ? all.subList(from, to) : List.of();
 
         // Batch-load asset summaries for the page
         List<Map<String, Object>> items = new ArrayList<>();
-        for (Task t : pageItems) {
+        for (PipelineTask t : pageItems) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", t.getId());
             item.put("jobId", t.getJobId());
@@ -111,8 +111,8 @@ public class TaskService {
     }
 
     public Map<String, Object> getTaskDetail(UUID taskId) {
-        Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new IllegalArgumentException("Task not found: " + taskId));
+        PipelineTask task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new IllegalArgumentException("PipelineTask not found: " + taskId));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("task", task);
 
@@ -179,7 +179,7 @@ public class TaskService {
             }
         }
 
-        List<TaskNodeLog> logs = taskNodeLogRepository.findByTaskIdOrderByStartTimeAsc(taskId);
+        List<PipelineTaskNodeLog> logs = taskNodeLogRepository.findByTaskIdOrderByStartTimeAsc(taskId);
         result.put("nodeLogs", logs);
 
         return result;
@@ -189,8 +189,8 @@ public class TaskService {
 
     @Transactional
     public void deleteTask(UUID taskId, boolean deleteAsset, boolean deleteSourceFiles) {
-        Task task = taskRepository.findById(taskId)
-                .orElseThrow(() -> new IllegalArgumentException("Task not found: " + taskId));
+        PipelineTask task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new IllegalArgumentException("PipelineTask not found: " + taskId));
 
         taskNodeLogRepository.deleteByTaskId(taskId);
 
@@ -201,15 +201,15 @@ public class TaskService {
                         .ifPresent(bookDetailRepository::delete);
                 assetFileRepository.deleteByAssetId(task.getAssetId());
                 assetRepository.deleteById(task.getAssetId());
-                log.info("[TaskService] Deleted asset {} and related data", task.getAssetId());
+                log.info("[PipelineTaskService] Deleted asset {} and related data", task.getAssetId());
             }
             if (deleteSourceFiles) {
                 // Source file deletion requires storage node access — defer to caller or future implementation
-                log.info("[TaskService] Source file deletion requested for task {} (not yet implemented)", taskId);
+                log.info("[PipelineTaskService] Source file deletion requested for task {} (not yet implemented)", taskId);
             }
         }
 
         taskRepository.delete(task);
-        log.info("[TaskService] Deleted task {}", taskId);
+        log.info("[PipelineTaskService] Deleted task {}", taskId);
     }
 }

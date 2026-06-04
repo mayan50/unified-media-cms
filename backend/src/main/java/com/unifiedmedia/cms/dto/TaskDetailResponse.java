@@ -1,8 +1,8 @@
 package com.unifiedmedia.cms.dto;
 
 import com.unifiedmedia.cms.entity.BookDetail;
-import com.unifiedmedia.cms.entity.Task;
-import com.unifiedmedia.cms.entity.TaskNodeLog;
+import com.unifiedmedia.cms.entity.PipelineTask;
+import com.unifiedmedia.cms.entity.PipelineTaskNodeLog;
 import lombok.Data;
 
 import java.util.List;
@@ -10,14 +10,14 @@ import java.util.UUID;
 
 @Data
 public class TaskDetailResponse {
-    private Task task;
+    private PipelineTask task;
     private AssetBriefDto asset;
     private BookDetail bookDetail;
     private List<CreatorDto> creators;
     private List<TagDto> tags;
     private List<CategoryDto> categories;
     private List<ExternalIdDto> externalIds;
-    private List<TaskNodeLog> nodeLogs;
+    private List<PipelineTaskNodeLog> nodeLogs;
 
     @Data
     public static class AssetBriefDto {

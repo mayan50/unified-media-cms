@@ -215,7 +215,7 @@ async function doDelete() {
   try {
     await deleteTask(route.params.id as string, deleteAssetOpt.value, deleteSourceOpt.value)
     showToast('删除成功')
-    setTimeout(() => router.push('/workshop/tasks'), 800)
+    setTimeout(() => router.push('/workshop/pipeline/tasks'), 800)
   } catch { showToast('删除失败', 'error'); deleting.value = false }
 }
 
@@ -516,17 +516,17 @@ function connectWs(taskId: string) {
 <template>
   <div class="rd-page">
     <div class="rd-top">
-      <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/tasks')" />
+      <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/pipeline/tasks')" />
       <span class="text-caption text-disabled ml-2">任务记录</span>
       <v-spacer />
       <template v-if="allJobTasks.length > 1">
         <v-btn size="small" variant="text" :disabled="!prevTask"
-          @click="prevTask && router.push(`/workshop/tasks/${prevTask.id}`)">
+          @click="prevTask && router.push(`/workshop/pipeline/tasks/${prevTask.id}`)">
           <v-icon icon="mdi-chevron-left" size="18" class="mr-1" />
           <span class="nav-task-name">{{ truncateFileName(taskDisplayName(prevTask)) }}</span>
         </v-btn>
         <v-btn size="small" variant="text" :disabled="!nextTask"
-          @click="nextTask && router.push(`/workshop/tasks/${nextTask.id}`)">
+          @click="nextTask && router.push(`/workshop/pipeline/tasks/${nextTask.id}`)">
           <span class="nav-task-name">{{ truncateFileName(taskDisplayName(nextTask)) }}</span>
           <v-icon icon="mdi-chevron-right" size="18" class="ml-1" />
         </v-btn>

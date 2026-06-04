@@ -2,7 +2,7 @@ package com.unifiedmedia.cms.service;
 
 import com.unifiedmedia.cms.entity.*;
 import com.unifiedmedia.cms.pipeline.core.*;
-import com.unifiedmedia.cms.pipeline.engine.FileTaskLifecycleManager;
+import com.unifiedmedia.cms.pipeline.engine.PipelineFileTaskLifecycleManager;
 import com.unifiedmedia.cms.pipeline.engine.PipelineGraphParser;
 import com.unifiedmedia.cms.pipeline.engine.JobSourceScanner;
 import com.unifiedmedia.cms.pipeline.sniffer.TikaMediaFormatSniffer;
@@ -28,16 +28,16 @@ import java.util.concurrent.Executor;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class BatchJobService {
+public class PipelineJobService {
 
     private final NodeRegistry nodeRegistry;
-    private final BatchJobRepository jobRepository;
-    private final TaskRepository taskRepository;
+    private final PipelineJobRepository jobRepository;
+    private final PipelineTaskRepository taskRepository;
     private final TemplateRepository templateRepository;
-    private final TaskNodeLogRepository taskNodeLogRepository;
+    private final PipelineTaskNodeLogRepository taskNodeLogRepository;
     private final List<PipelineEventListener> eventListeners;
 
-    private final FileTaskLifecycleManager fileTaskLifecycleManager;
+    private final PipelineFileTaskLifecycleManager fileTaskLifecycleManager;
     private final Executor pipelineTaskExecutor;
     private final TransactionTemplate transactionTemplate;
     private final PipelineGraphParser graphParser;
@@ -61,7 +61,7 @@ public class BatchJobService {
     // ==================== 提交作业 ====================
 
     @Transactional
-    public BatchJob submitJob(String name, UUID templateId, Map<String, Object> inputPath, Map<String, Object> outputPath) {
+    public PipelineJob submitJob(String name, UUID templateId, Map<String, Object> inputPath, Map<String, Object> outputPath) {
         String jobName = (name != null && !name.isBlank()) ? name.trim() : ("Job-" + System.currentTimeMillis());
         if (jobRepository.existsByName(jobName)) throw new IllegalArgumentException("名称已存在: " + jobName);
 
@@ -71,7 +71,7 @@ public class BatchJobService {
         if (graph == null || graph.isEmpty()) throw new IllegalArgumentException("模板无 graph_payload");
         graphParser.parseAndValidate(graph); // 提交时强制校验，防死循环恶意发包
 
-        BatchJob job = BatchJob.builder().name(jobName).templateId(t.getId()).status("PENDING").executionGraph(graph).build();
+        PipelineJob job = PipelineJob.builder().name(jobName).templateId(t.getId()).status("PENDING").executionGraph(graph).build();
         if (inputPath != null && !inputPath.isEmpty()) {
             Object sid = inputPath.get("storage_node_id");
             if (sid != null && !sid.toString().isBlank()) job.setInputStorageNodeId(UUID.fromString(sid.toString()));
@@ -91,8 +91,8 @@ public class BatchJobService {
     public void startJob(UUID jobId) {
         // 毫秒级编程式事务：只包裹删除，用完立刻归还连接
         transactionTemplate.executeWithoutResult(status -> {
-            List<Task> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
-            List<UUID> oldTaskIds = oldTasks.stream().map(Task::getId).toList();
+            List<PipelineTask> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
+            List<UUID> oldTaskIds = oldTasks.stream().map(PipelineTask::getId).toList();
             if (!oldTaskIds.isEmpty()) taskNodeLogRepository.deleteByTaskIdIn(oldTaskIds);
             taskRepository.deleteByJobId(jobId);
         });
@@ -105,8 +105,8 @@ public class BatchJobService {
 
     @Async
     public void retryTask(UUID taskId) {
-        Task ft = taskRepository.findById(taskId).orElseThrow();
-        BatchJob job = jobRepository.findById(ft.getJobId()).orElseThrow();
+        PipelineTask ft = taskRepository.findById(taskId).orElseThrow();
+        PipelineJob job = jobRepository.findById(ft.getJobId()).orElseThrow();
 
         // 1. 前置清理：删除旧日志 + 广播清空事件
         taskNodeLogRepository.deleteByTaskId(taskId);
@@ -155,35 +155,35 @@ public class BatchJobService {
         Map<String, Object> globalConfigs = extractGlobalConfigs(job);
         Map<String, PipelineNode> nm = new HashMap<>(getNodeMap());
 
-        // 6. 委托 FileTaskLifecycleManager 执行
+        // 6. 委托 PipelineFileTaskLifecycleManager 执行
         try {
             fileTaskLifecycleManager.executeFilePipeline(job.getId(), candidate, globalConfigs, parsed.nodes(), parsed.sorted(), nm);
-            log.info("[BatchJob] retry task {} completed for file: {}", taskId, ft.getFilePath());
+            log.info("[PipelineJob] retry task {} completed for file: {}", taskId, ft.getFilePath());
         } catch (Exception e) {
-            log.error("[BatchJob] retry task {} failed: {}", taskId, e.getMessage());
+            log.error("[PipelineJob] retry task {} failed: {}", taskId, e.getMessage());
         }
     }
 
     @Transactional
     public void resetJob(UUID jobId) {
-        List<Task> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
-        List<UUID> oldTaskIds = oldTasks.stream().map(Task::getId).toList();
+        List<PipelineTask> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
+        List<UUID> oldTaskIds = oldTasks.stream().map(PipelineTask::getId).toList();
         if (!oldTaskIds.isEmpty()) taskNodeLogRepository.deleteByTaskIdIn(oldTaskIds);
         taskRepository.deleteByJobId(jobId);
-        BatchJob j = jobRepository.findById(jobId).orElseThrow();
+        PipelineJob j = jobRepository.findById(jobId).orElseThrow();
         j.setStatus("PENDING"); jobRepository.save(j);
     }
 
     @Transactional
     public void stopJob(UUID jobId) {
-        BatchJob j = jobRepository.findById(jobId).orElseThrow();
+        PipelineJob j = jobRepository.findById(jobId).orElseThrow();
         if (!"RUNNING".equals(j.getStatus())) throw new IllegalStateException("作业未在运行");
         j.setStatus("FAILED"); jobRepository.save(j);
     }
 
     @Transactional
     public void updateJob(UUID jobId, Map<String, Object> body) {
-        BatchJob j = jobRepository.findById(jobId).orElseThrow();
+        PipelineJob j = jobRepository.findById(jobId).orElseThrow();
         if ("RUNNING".equals(j.getStatus())) throw new IllegalStateException("运行中不可编辑");
 
         if (body.containsKey("name")) {
@@ -206,10 +206,10 @@ public class BatchJobService {
 
     @Transactional
     public void deleteJob(UUID jobId, boolean deleteAssets, boolean deleteSourceFiles) {
-        BatchJob j = jobRepository.findById(jobId).orElseThrow();
+        PipelineJob j = jobRepository.findById(jobId).orElseThrow();
         if ("RUNNING".equals(j.getStatus())) throw new IllegalStateException("运行中不可删除");
-        List<Task> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
-        List<UUID> oldTaskIds = oldTasks.stream().map(Task::getId).toList();
+        List<PipelineTask> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
+        List<UUID> oldTaskIds = oldTasks.stream().map(PipelineTask::getId).toList();
         if (!oldTaskIds.isEmpty()) taskNodeLogRepository.deleteByTaskIdIn(oldTaskIds);
         taskRepository.deleteByJobId(jobId);
         jobRepository.delete(j);
@@ -218,7 +218,7 @@ public class BatchJobService {
     // ==================== 执行引擎 ====================
 
     private void executeJob(UUID jobId) {
-        BatchJob job = jobRepository.findById(jobId).orElseThrow();
+        PipelineJob job = jobRepository.findById(jobId).orElseThrow();
         job.setStatus("RUNNING");
         jobRepository.save(job);
 
@@ -251,16 +251,16 @@ public class BatchJobService {
             CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
             job.setStatus("COMPLETED");
             jobRepository.save(job);
-            log.info("[BatchJob] {} completed", jobId);
+            log.info("[PipelineJob] {} completed", jobId);
         } catch (Exception e) {
-            log.error("[BatchJob] {} failed: {}", jobId, e.getMessage(), e);
+            log.error("[PipelineJob] {} failed: {}", jobId, e.getMessage(), e);
             job.setStatus("FAILED");
             job.setErrorMessage("流水线执行异常: " + e.getMessage());
             jobRepository.save(job);
         }
     }
 
-    private List<VfsFile> scanSourceFiles(BatchJob job) {
+    private List<VfsFile> scanSourceFiles(PipelineJob job) {
         String path = job.getInputPathText();
         UUID sid = job.getInputStorageNodeId();
         if (path == null || sid == null) return List.of();
@@ -273,7 +273,7 @@ public class BatchJobService {
 
     // ==================== 工具方法 ====================
 
-    private Map<String, Object> extractGlobalConfigs(BatchJob job) {
+    private Map<String, Object> extractGlobalConfigs(PipelineJob job) {
         Map<String, Object> globalConfigs = new LinkedHashMap<>();
         if (job.getOutputPathText() != null) {
             globalConfigs.put("targetPath", Map.of("storage_node_id",
@@ -297,7 +297,7 @@ public class BatchJobService {
      * 重试时构建 VfsFile：优先从 AssetFile 表恢复（首次跑完的情况），
      * 如果 AssetFile 不存在（中间挂了没走到 ArchiveNode），则重新检测格式。
      */
-    private VfsFile buildVfsFileForRetry(Task ft, BatchJob job, File file) {
+    private VfsFile buildVfsFileForRetry(PipelineTask ft, PipelineJob job, File file) {
         // 1. 尝试从 AssetFile 恢复
         if (ft.getAssetId() != null) {
             List<AssetFile> existingFiles = assetFileRepository.findByAssetId(ft.getAssetId());
@@ -359,7 +359,7 @@ public class BatchJobService {
         int total = list.size();
         int from = (page - 1) * size;
         int to = Math.min(from + size, total);
-        var pageItems = from < total ? list.subList(from, to) : List.<BatchJob>of();
+        var pageItems = from < total ? list.subList(from, to) : List.<PipelineJob>of();
         return Map.of("items", pageItems, "total", total, "page", page, "size", size);
     }
 
@@ -369,6 +369,6 @@ public class BatchJobService {
         return Map.of("failed", failed, "pending", pending, "total", failed + pending);
     }
 
-    public Optional<BatchJob> getJob(UUID id) { return jobRepository.findById(id); }
+    public Optional<PipelineJob> getJob(UUID id) { return jobRepository.findById(id); }
     public List<PipelineNode> getAvailableNodes() { return List.copyOf(nodeRegistry.getNodes()); }
 }

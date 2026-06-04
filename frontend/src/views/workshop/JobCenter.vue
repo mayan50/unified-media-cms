@@ -158,7 +158,7 @@ const tableHeaders = [
 
     <!-- Card View -->
     <div v-if="viewMode === 'card'" class="page-cards">
-      <div v-for="job in pagedJobs" :key="job.id" class="page-card job-card" @click="router.push(`/workshop/jobs/${job.id}`)">
+      <div v-for="job in pagedJobs" :key="job.id" class="page-card job-card" @click="router.push(`/workshop/pipeline/jobs/${job.id}`)">
         <div class="page-card-top">
           <div>
             <div class="page-card-name">{{ job.name || '未命名作业' }}</div>
@@ -184,7 +184,7 @@ const tableHeaders = [
     <!-- Table View -->
     <div v-else class="page-body">
       <div class="page-table-wrap">
-        <v-data-table :items="pagedJobs" :headers="tableHeaders" hover density="compact" @click:row="(_, row: any) => router.push(`/workshop/jobs/${row.item.id}`)">
+        <v-data-table :items="pagedJobs" :headers="tableHeaders" hover density="compact" @click:row="(_, row: any) => router.push(`/workshop/pipeline/jobs/${row.item.id}`)">
           <template #item.name="{ item }"><span class="fw-medium">{{ item.name || '未命名作业' }}</span></template>
           <template #item.status="{ item }"><span class="status-badge" :style="{ color: sc(item.status).color, background: sc(item.status).bg }" :title="item.errorMessage || ''">{{ sc(item.status).label }}</span></template>
           <template #item.createdAt="{ item }"><span class="text-caption">{{ formatTime(item.createdAt) }}</span></template>

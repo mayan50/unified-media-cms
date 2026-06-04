@@ -1,9 +1,9 @@
 package com.unifiedmedia.cms.pipeline.core;
 
 /**
- * Status of a Task entity in the pipeline execution lifecycle.
+ * Status of a PipelineTask entity in the pipeline execution lifecycle.
  */
-public enum TaskStatus {
+public enum PipelineTaskStatus {
     PENDING,
     RUNNING,
     SUCCESS,

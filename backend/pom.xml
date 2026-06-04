@@ -108,6 +108,13 @@
             <artifactId>pf4j</artifactId>
             <version>3.12.0</version>
         </dependency>
+
+        <!-- Pebble Template Engine (for storage routing path templates) -->
+        <dependency>
+            <groupId>io.pebbletemplates</groupId>
+            <artifactId>pebble</artifactId>
+            <version>3.2.2</version>
+        </dependency>
     </dependencies>
 
     <dependencyManagement>

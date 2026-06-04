@@ -13,6 +13,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.UUID;
 
 @Data
@@ -40,12 +41,32 @@ public class StorageNode {
     @Column(name = "connection_config", nullable = false, columnDefinition = "jsonb")
     private String connectionConfig;
 
+    /**
+     * 存储根路径（从 config JSONB 提升为一级字段，遵循 3NF）。
+     * 本地存储示例："/"，"/data/media"
+     * 远端存储可留空，由 connectionConfig 中的 endpoint/bucket 等字段决定。
+     */
+    @Column(name = "base_path", length = 1024)
+    private String basePath;
+
     @Column(name = "is_readonly")
     @Builder.Default
     private Boolean isReadonly = false;
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
+
+    /**
+     * 解析 connectionConfig JSON 为 Map。
+     * 便捷方法，供需要读取配置项的代码使用（如 basePath 迁移）。
+     */
+    @JsonIgnore
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> getConfig() {
+        if (connectionConfig == null || connectionConfig.isBlank()) return Map.of();
+        try { return MAPPER.readValue(connectionConfig, new TypeReference<>() {}); }
+        catch (Exception e) { return Map.of(); }
+    }
 
     @JsonProperty("connectionConfig")
     public Object getConnectionConfigParsed() {

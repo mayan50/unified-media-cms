@@ -127,7 +127,7 @@ onMounted(async () => { await loadData(); connectWs() })
     <template v-if="job">
       <!-- Top bar -->
       <div class="jd-top">
-        <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/jobs')" />
+        <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/pipeline/jobs')" />
         <span class="text-caption text-disabled ml-2">作业详情</span>
       </div>
 
@@ -239,7 +239,7 @@ onMounted(async () => { await loadData(); connectWs() })
                     <span v-if="t.scrapeStatus && t.scrapeStatus !== 'PENDING'" class="stb scrape-status">{{ t.scrapeStatus }}</span>
                   </td>
                   <td>
-                    <a class="jd-task-link" @click="router.push(`/workshop/tasks/${t.id}`)">
+                    <a class="jd-task-link" @click="router.push(`/workshop/pipeline/tasks/${t.id}`)">
                       {{ t.filePath?.split('/').pop() || t.filePath || '-' }}
                     </a>
                   </td>
@@ -247,12 +247,12 @@ onMounted(async () => { await loadData(); connectWs() })
                   <td class="text-caption text-disabled">{{ fmtShort(t.updatedAt) || fmtShort(t.createdAt) }}</td>
                   <td>
                     <v-btn v-if="t.status === 'PENDING_ARBITRATION'" icon="mdi-gavel" size="x-small" variant="text" color="warning"
-                      @click="router.push(`/workshop/tasks/${t.id}`)" />
+                      @click="router.push(`/workshop/pipeline/tasks/${t.id}`)" />
                     <v-btn v-else-if="t.status === 'FAILED'" icon="mdi-refresh" size="x-small" variant="text" color="warning"
                       :loading="actionLoading === 'retry-' + t.id"
                       @click="doRetryTask(t.id)" />
                     <v-btn v-else icon="mdi-dots-vertical" size="x-small" variant="text"
-                      @click="router.push(`/workshop/tasks/${t.id}`)" />
+                      @click="router.push(`/workshop/pipeline/tasks/${t.id}`)" />
                   </td>
                 </tr>
                 <tr v-if="!filteredTasks.length">

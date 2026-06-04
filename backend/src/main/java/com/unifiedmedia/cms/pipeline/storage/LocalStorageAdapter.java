@@ -98,6 +98,11 @@ public class LocalStorageAdapter implements StorageAdapter {
 
     @SuppressWarnings("unchecked")
     private Path resolveBasePath(StorageNode node) {
+        // 优先使用一级字段
+        if (node.getBasePath() != null && !node.getBasePath().isBlank()) {
+            return Path.of(node.getBasePath());
+        }
+        // Fallback: 从 connectionConfig 解析
         String config = node.getConnectionConfig();
         if (config == null || config.isBlank()) return Path.of("/");
         try {

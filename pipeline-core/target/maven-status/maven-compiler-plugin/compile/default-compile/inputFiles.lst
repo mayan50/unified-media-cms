@@ -22,14 +22,15 @@
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/NodeType.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/PipelineNode.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/PipelineTaskContext.java
+/Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/PipelineTaskStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/ScrapeStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/ScraperSearchRequest.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/ScraperSearchResult.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/SearchFieldDef.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/StorageAdapter.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/TaskContext.java
-/Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/TaskStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/VfsFile.java
+/Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/VfsUriResolver.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/annotation/NodeDef.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/payload/ChapterInfo.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/payload/NodeExecutionResult.java

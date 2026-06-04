@@ -7,12 +7,12 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "task_node_logs")
+@Table(name = "pipeline_task_node_logs")
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class TaskNodeLog {
+public class PipelineTaskNodeLog {
 
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)

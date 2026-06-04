@@ -12,11 +12,12 @@ com/unifiedmedia/cms/pipeline/spi/PipelineEventListener.class
 com/unifiedmedia/cms/pipeline/payload/NodeExecutionResult.class
 com/unifiedmedia/cms/pipeline/core/AssetDraft$DataSource.class
 com/unifiedmedia/cms/pipeline/core/BookDetailDraft.class
+com/unifiedmedia/cms/pipeline/core/PipelineTaskStatus.class
 com/unifiedmedia/cms/pipeline/core/AssetDraft.class
-com/unifiedmedia/cms/pipeline/core/TaskStatus.class
 com/unifiedmedia/cms/pipeline/core/VfsFile.class
 com/unifiedmedia/cms/pipeline/payload/ChapterInfo.class
 com/unifiedmedia/cms/pipeline/core/TaskContext.class
+com/unifiedmedia/cms/pipeline/core/VfsUriResolver.class
 com/unifiedmedia/cms/pipeline/core/AbstractPipelineNode.class
 com/unifiedmedia/cms/pipeline/core/ArbitrationRequiredException.class
 com/unifiedmedia/cms/pipeline/core/BaseFlowControlNode.class
