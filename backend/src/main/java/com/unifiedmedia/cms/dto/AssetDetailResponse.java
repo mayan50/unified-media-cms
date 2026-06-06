@@ -25,6 +25,8 @@ public class AssetDetailResponse {
     private List<ExternalIdEntry> externalIds;
     private List<MediaTrack> mediaTracks;
     private List<MediaReview> mediaReviews;
+    private List<AssetAttachmentDTO> attachments;
+    private String coverProxyUrl;
 
     @Data @NoArgsConstructor @AllArgsConstructor
     public static class FileDetailDto {

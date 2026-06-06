@@ -6,9 +6,11 @@ const router = useRouter()
 
 const menuItems = [
   { key: 'storage', label: '存储节点', icon: 'mdi-server', path: '/settings/storage' },
+  { key: 'routing', label: '存储路由', icon: 'mdi-sitemap', path: '/settings/routing' },
   { key: 'llm', label: 'AI 算力配置', icon: 'mdi-brain', path: '/settings/llm' },
   { key: 'categories-tags', label: '分类与标签', icon: 'mdi-tag-multiple', path: '/settings/categories-tags' },
   { key: 'plugins', label: '节点插件管理', icon: 'mdi-puzzle', path: '/settings/plugins' },
+  { key: 'ops', label: '运维任务', icon: 'mdi-wrench', path: '/settings/ops' },
 ]
 </script>
 

@@ -3,8 +3,12 @@ import api from './index'
 // === Storage Nodes ===
 export const getStorageNodes = () => api.get('/storage-nodes')
 export const getStorageNode = (id: string) => api.get(`/storage-nodes/${id}`)
+export const getStorageNodeStats = () => api.get('/storage-nodes/stats')
 export const createStorageNode = (data: any) => api.post('/storage-nodes', data)
 export const updateStorageNode = (id: string, data: any) => api.put(`/storage-nodes/${id}`, data)
+export const updateStorageNodeThreshold = (id: string, threshold: number) => api.put(`/storage-nodes/${id}/threshold`, { autoSwitchThreshold: threshold })
+export const verifyBasePath = (id: string, newBasePath: string) => api.post(`/storage-nodes/${id}/verify-base-path`, { newBasePath })
+export const updateBasePath = (id: string, newBasePath: string) => api.put(`/storage-nodes/${id}/base-path`, { newBasePath })
 export const deleteStorageNode = (id: string) => api.delete(`/storage-nodes/${id}`)
 export const browseStorageNode = (id: string, path: string = '/') => api.get(`/storage-nodes/${id}/browse`, { params: { path } })
 
@@ -71,3 +75,41 @@ export const scrapeSources = (mediaType: string = 'Book') => api.get('/scrape/so
 export const scrapeApply = (assetId: string, taskId: string, result: any) => api.post('/scrape/apply', { assetId, taskId, result })
 export const scrapeResume = (taskId: string) => api.post(`/scrape/tasks/${taskId}/resume`)
 export const scrapeCandidates = (taskId: string) => api.get(`/scrape/tasks/${taskId}/candidates`)
+
+// === Storage Routings ===
+export const getStorageRoutings = () => api.get('/storage-routings')
+export const createStorageRouting = (data: StorageRoutingRequest) => api.post('/storage-routings', data)
+export const updateStorageRouting = (id: string, data: StorageRoutingRequest) => api.put(`/storage-routings/${id}`, data)
+export const deleteStorageRouting = (id: string) => api.delete(`/storage-routings/${id}`)
+
+// === Attachments ===
+export const getAttachments = (assetId: string) => api.get(`/attachments/asset/${assetId}`)
+export const getAttachmentsByRole = (assetId: string, role: string) => api.get(`/attachments/asset/${assetId}/role/${role}`)
+export const uploadAttachment = (assetId: string, file: File, role: string = 'COVER') => {
+  const formData = new FormData()
+  formData.append('assetId', assetId)
+  formData.append('file', file)
+  formData.append('role', role)
+  return api.post('/attachments/upload', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+}
+export const setAttachmentPrimary = (id: string) => api.post(`/attachments/${id}/set-primary`)
+export const deleteAttachment = (id: string) => api.delete(`/attachments/${id}`)
+
+// === VFS Proxy URL builder ===
+export function buildVfsProxyUrl(vfsUri: string | null | undefined): string | null {
+  if (!vfsUri) return null
+  return `/api/vfs/proxy?uri=${encodeURIComponent(vfsUri)}`
+}
+
+// === SysOps Jobs ===
+export const getOpsJobs = () => api.get('/ops/jobs')
+export const createStorageMigrationJob = (sourceNodeId: string, targetNodeId: string, scope: string = 'ALL') =>
+  api.post('/ops/jobs/migrate-storage', { sourceNodeId, targetNodeId, scope })
+export const createLegacyCoverMigrationJob = () => api.post('/ops/jobs/migrate-legacy-covers')
+export const executeOpsJob = (id: string) => api.post(`/ops/jobs/${id}/execute`)
+export const pauseOpsJob = (id: string) => api.post(`/ops/jobs/${id}/pause`)
+export const resumeOpsJob = (id: string) => api.post(`/ops/jobs/${id}/resume`)
+export const cancelOpsJob = (id: string) => api.post(`/ops/jobs/${id}/cancel`)
+export const retryOpsTask = (id: string) => api.post(`/ops/tasks/${id}/retry`)

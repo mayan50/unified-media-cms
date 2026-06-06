@@ -30,6 +30,7 @@ com/unifiedmedia/cms/ApplicationContextProvider.class
 com/unifiedmedia/cms/entity/Language.class
 com/unifiedmedia/cms/entity/AppSetting$AppSettingBuilder.class
 com/unifiedmedia/cms/service/VfsUriResolverImpl.class
+com/unifiedmedia/cms/websocket/StorageStatsWsScheduler.class
 com/unifiedmedia/cms/dto/AssetUpdateFullRequest.class
 com/unifiedmedia/cms/entity/SysOpsTask.class
 com/unifiedmedia/cms/entity/AppSetting$1.class
@@ -57,12 +58,14 @@ com/unifiedmedia/cms/entity/MediaReview.class
 com/unifiedmedia/cms/dto/AssetUpdateFullRequest$ExternalIdRef.class
 com/unifiedmedia/cms/pipeline/sync/TagSynchronizer.class
 com/unifiedmedia/cms/dto/TagRequest.class
+com/unifiedmedia/cms/exception/InsufficientStorageException.class
 com/unifiedmedia/cms/dto/FileEntryResponse.class
 com/unifiedmedia/cms/repository/TagRepository.class
 com/unifiedmedia/cms/dto/TaskDetailResponse$CreatorDto.class
 com/unifiedmedia/cms/entity/Category.class
 com/unifiedmedia/cms/entity/PipelineTaskNodeLog.class
 com/unifiedmedia/cms/dto/CategoryRequest.class
+com/unifiedmedia/cms/repository/TrashFileRepository.class
 com/unifiedmedia/cms/entity/PipelineTask$PipelineTaskBuilder.class
 com/unifiedmedia/cms/entity/AssetCharacter.class
 com/unifiedmedia/cms/entity/BookDetail$BookDetailBuilder.class
@@ -72,9 +75,11 @@ com/unifiedmedia/cms/pipeline/sync/CreatorSynchronizer.class
 com/unifiedmedia/cms/entity/BookDetail.class
 com/unifiedmedia/cms/entity/Tag$TagBuilder.class
 com/unifiedmedia/cms/dto/AssetDetailResponse.class
+com/unifiedmedia/cms/entity/TrashFile.class
 com/unifiedmedia/cms/pipeline/mapper/MediaDetailDraftMapper.class
 com/unifiedmedia/cms/repository/TemplateRepository.class
 com/unifiedmedia/cms/service/LanguageService.class
+com/unifiedmedia/cms/controller/StorageRoutingController.class
 com/unifiedmedia/cms/dto/AssetAttachmentDTO$AssetAttachmentDTOBuilder.class
 com/unifiedmedia/cms/service/CategoryService.class
 com/unifiedmedia/cms/controller/AssetAttachmentController.class
@@ -89,6 +94,7 @@ com/unifiedmedia/cms/config/PebbleConfig.class
 com/unifiedmedia/cms/pipeline/loaders/BookDetailLoader.class
 com/unifiedmedia/cms/pipeline/storage/LocalStorageAdapter$1.class
 com/unifiedmedia/cms/pipeline/nodes/scraper/DoubanScraperNode.class
+com/unifiedmedia/cms/entity/TrashFile$TrashFileBuilder.class
 com/unifiedmedia/cms/dto/PageResponse.class
 com/unifiedmedia/cms/service/PipelineJobService.class
 com/unifiedmedia/cms/repository/PipelineTaskRepository.class
@@ -96,6 +102,7 @@ com/unifiedmedia/cms/pipeline/engine/PipelineGraphParser$DagResult.class
 com/unifiedmedia/cms/entity/PipelineJob$PipelineJobBuilder.class
 com/unifiedmedia/cms/dto/LlmConfigRequest.class
 com/unifiedmedia/cms/plugin/NodeRegistryService$ConfigFieldDefDto.class
+com/unifiedmedia/cms/websocket/StorageStatsSubscriberCounter.class
 com/unifiedmedia/cms/service/AssetService$1.class
 com/unifiedmedia/cms/pipeline/sync/ExternalIdSynchronizer.class
 com/unifiedmedia/cms/dto/AssetRecommendation.class
@@ -128,6 +135,8 @@ com/unifiedmedia/cms/repository/LanguageRepository.class
 com/unifiedmedia/cms/service/StorageRoutingService$RoutingResult.class
 com/unifiedmedia/cms/pipeline/engine/JobSourceScanner.class
 com/unifiedmedia/cms/controller/NodeController.class
+com/unifiedmedia/cms/dto/PathProbeResult.class
+com/unifiedmedia/cms/websocket/WebSocketOpsEventPublisher.class
 com/unifiedmedia/cms/pipeline/core/NodeMetaReader.class
 com/unifiedmedia/cms/entity/ExternalId$ExternalIdBuilder.class
 com/unifiedmedia/cms/repository/AssetAttachmentRepository.class

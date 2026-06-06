@@ -1,5 +1,6 @@
 package com.unifiedmedia.cms.controller;
 
+import com.unifiedmedia.cms.dto.PathProbeResult;
 import com.unifiedmedia.cms.dto.StorageNodeRequest;
 import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
@@ -28,6 +29,14 @@ public class StorageNodeController {
         return ResponseEntity.ok(storageService.getNode(id));
     }
 
+    /**
+     * 获取所有存储节点的实时容量指标 + 资产分类统计。
+     */
+    @GetMapping("/stats")
+    public ResponseEntity<List<Map<String, Object>>> getStorageNodeStats() {
+        return ResponseEntity.ok(storageService.getStorageNodeStats());
+    }
+
     @PostMapping
     public ResponseEntity<StorageNode> createNode(@Valid @RequestBody StorageNodeRequest request) {
         StorageNode node = storageService.createNode(
@@ -43,11 +52,60 @@ public class StorageNodeController {
             @Valid @RequestBody StorageNodeRequest request) {
         StorageNode node = storageService.updateNode(
                 id, request.getName(), request.getProviderType(),
-                request.getConnectionConfig(), request.getIsReadonly()
+                request.getConnectionConfig(), request.getIsReadonly(),
+                request.getAutoSwitchThreshold()
         );
         return ResponseEntity.ok(node);
     }
 
+    /**
+     * 更新存储节点的自动切换阈值。
+     */
+    @PutMapping("/{id}/threshold")
+    public ResponseEntity<StorageNode> updateThreshold(
+            @PathVariable UUID id,
+            @RequestBody Map<String, Long> body) {
+        Long threshold = body.get("autoSwitchThreshold");
+        if (threshold == null || threshold < 0) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(storageService.updateAutoSwitchThreshold(id, threshold));
+    }
+
+    /**
+     * 校验新 basePath 是否可用（探针校验）。
+     * 前端修改 basePath 时先调用此接口，校验通过后再调用 PUT /{id}/base-path 更新。
+     */
+    @PostMapping("/{id}/verify-base-path")
+    public ResponseEntity<PathProbeResult> verifyBasePath(
+            @PathVariable UUID id,
+            @RequestBody Map<String, String> body) {
+        String newBasePath = body.get("newBasePath");
+        if (newBasePath == null || newBasePath.isBlank()) {
+            return ResponseEntity.badRequest().body(
+                    PathProbeResult.fail("", "新路径不能为空"));
+        }
+        PathProbeResult result = storageService.verifyBasePath(id, newBasePath);
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * 更新 basePath（需先通过 verifyBasePath 校验）。
+     */
+    @PutMapping("/{id}/base-path")
+    public ResponseEntity<StorageNode> updateBasePath(
+            @PathVariable UUID id,
+            @RequestBody Map<String, String> body) {
+        String newBasePath = body.get("newBasePath");
+        if (newBasePath == null || newBasePath.isBlank()) {
+            return ResponseEntity.badRequest().build();
+        }
+        return ResponseEntity.ok(storageService.updateBasePath(id, newBasePath));
+    }
+
+    /**
+     * 删除节点（含五条安全检查）。
+     */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteNode(@PathVariable UUID id) {
         storageService.deleteNode(id);
@@ -71,7 +129,7 @@ public class StorageNodeController {
             boolean aDir = (boolean) a.get("is_dir");
             boolean bDir = (boolean) b.get("is_dir");
             if (aDir != bDir) return aDir ? -1 : 1;
-            return ((String) a.get("name")).compareToIgnoreCase((String) b.get("name"));
+            return ((String) a.get("name")).compareToIgnoreCase(((String) b.get("name")));
         });
         return ResponseEntity.ok(entries);
     }

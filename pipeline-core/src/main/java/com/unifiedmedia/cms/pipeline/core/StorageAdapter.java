@@ -3,6 +3,7 @@ package com.unifiedmedia.cms.pipeline.core;
 import com.unifiedmedia.cms.entity.StorageNode;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -33,6 +34,47 @@ public interface StorageAdapter {
     /** 重命名远端文件（可选） */
     default void rename(StorageNode node, String oldPath, String newName) {
         throw new UnsupportedOperationException("rename not supported by " + supports());
+    }
+
+    /**
+     * 获取存储节点的容量指标。
+     * 本地存储：FileStore.getTotalSpace/getUsableSpace（毫秒级，零 DB I/O）
+     * 远端存储：Admin API 或 ListObjects 累加
+     * <p>
+     * 严禁将返回值持久化到数据库——容量是易变数据，真相源是文件系统。
+     */
+    default StorageMetrics getStorageMetrics(StorageNode node) {
+        throw new UnsupportedOperationException("getStorageMetrics not supported by " + supports());
+    }
+
+    /**
+     * 检查指定相对路径的文件是否存在于存储节点上。
+     * LOCAL: Files.exists()
+     * S3/MinIO: HeadObject
+     * WebDAV: PROPFIND
+     */
+    default boolean exists(StorageNode node, String relativePath) {
+        throw new UnsupportedOperationException("exists not supported by " + supports());
+    }
+
+    /**
+     * 批量检查文件是否存在，返回不存在的文件路径列表。
+     * 默认实现逐个调用 exists()，子类可覆盖为批量 API 以提升性能。
+     * <p>
+     * 用途：basePath 修改前的抽样探针校验。
+     *
+     * @param node          存储节点
+     * @param relativePaths 待检查的相对路径列表
+     * @return 不存在的文件路径列表（空列表表示全部存在）
+     */
+    default List<String> batchExists(StorageNode node, List<String> relativePaths) {
+        List<String> missing = new ArrayList<>();
+        for (String path : relativePaths) {
+            if (!exists(node, path)) {
+                missing.add(path);
+            }
+        }
+        return missing;
     }
 
     /**

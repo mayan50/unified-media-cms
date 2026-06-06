@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useThemeStore } from './stores/theme'
-import { getStorageNodes, getJobPendingCount } from './api/modules'
+import { getJobPendingCount } from './api/modules'
 import ToastProvider from './components/ToastProvider.vue'
 
 const router = useRouter()
@@ -12,18 +12,10 @@ const themeStore = useThemeStore()
 const sidebarCollapsed = ref(false)
 const isWorkshop = computed(() => route.path.startsWith('/workshop'))
 const hideSidebar = computed(() => route.path.startsWith('/workshop') || route.path.startsWith('/settings'))
-const activeNav = ref('all')
-const storageNodes = ref<any[]>([])
 const pendingCount = ref(0)
 const globalSearch = ref('')
 
-const mainRef = ref<any>(null)
-
 let pollTimer: ReturnType<typeof setInterval> | null = null
-
-async function loadSidebarData() {
-  try { const { data } = await getStorageNodes(); storageNodes.value = data } catch { /* */ }
-}
 
 async function loadPendingCount() {
   try {
@@ -32,16 +24,11 @@ async function loadPendingCount() {
   } catch { /* */ }
 }
 
-function handleNavClick(key: string) {
-  activeNav.value = key
-  router.push('/')
-}
-
 function handleSearch() {
   router.push({ path: '/', query: { q: globalSearch.value } })
 }
 
-onMounted(() => { loadSidebarData(); loadPendingCount(); pollTimer = setInterval(loadPendingCount, 15000) })
+onMounted(() => { loadPendingCount(); pollTimer = setInterval(loadPendingCount, 15000) })
 onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
 </script>
 
@@ -123,31 +110,6 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
           :active="route.path === '/'"
           @click="router.push('/')"
         />
-      </v-list>
-
-      <v-divider class="mx-3" />
-
-      <div class="nav-section-label">LIBRARY</div>
-      <v-list density="compact" nav>
-        <v-list-item
-          v-for="node in storageNodes"
-          :key="node.id"
-          prepend-icon="mdi-folder"
-          :title="node.name"
-          @click="handleNavClick(node.id)"
-        />
-        <v-list-item
-          v-if="!storageNodes.length"
-          disabled
-          title="暂无库"
-        />
-      </v-list>
-
-      <v-divider class="mx-3" />
-
-      <div class="nav-section-label">TAGS</div>
-      <v-list density="compact" nav>
-        <v-list-item disabled prepend-icon="mdi-tag" title="即将推出" />
       </v-list>
 
       <template #append>

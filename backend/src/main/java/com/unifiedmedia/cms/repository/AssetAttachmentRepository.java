@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -38,4 +39,44 @@ public interface AssetAttachmentRepository extends JpaRepository<AssetAttachment
     @Modifying
     @Query("UPDATE AssetAttachment a SET a.isPrimary = false WHERE a.asset.id = :assetId AND a.attachmentRole = :role AND a.isPrimary = true")
     void clearPrimaryByAssetIdAndRole(UUID assetId, String role);
+
+    /**
+     * 原子切换附件的存储节点（迁移 Step 2）。
+     */
+    @Modifying
+    @Query("UPDATE AssetAttachment a SET a.storageNode.id = :nodeId WHERE a.id = :id")
+    void updateStorageNodeId(@Param("id") UUID id, @Param("nodeId") UUID nodeId);
+
+    /**
+     * 统计指定存储节点上的附件数量。
+     */
+    long countByStorageNodeId(UUID storageNodeId);
+
+    /**
+     * 统计指定存储节点上附件的总大小。
+     */
+    @Query("SELECT COALESCE(SUM(a.fileSize), 0) FROM AssetAttachment a WHERE a.storageNode.id = :nodeId")
+    long sumFileSizeByStorageNodeId(@Param("nodeId") UUID nodeId);
+
+    /**
+     * 按存储节点和资产分类查询附件（用于按分类迁移）。
+     * 关联 assets 表按 mediaType 过滤。
+     */
+    @EntityGraph(attributePaths = {"asset", "storageNode"})
+    @Query("SELECT a FROM AssetAttachment a WHERE a.storageNode.id = :nodeId AND a.asset.mediaType = :mediaType")
+    List<AssetAttachment> findByStorageNodeIdAndMediaType(@Param("nodeId") UUID nodeId, @Param("mediaType") String mediaType);
+
+    /**
+     * 按存储节点和资产分类统计附件数量。
+     */
+    @Query("SELECT a.asset.mediaType AS mediaType, COUNT(a) AS cnt, COALESCE(SUM(a.fileSize), 0) AS totalSize " +
+            "FROM AssetAttachment a WHERE a.storageNode.id = :nodeId GROUP BY a.asset.mediaType")
+    List<Object[]> countByStorageNodeIdGroupByMediaType(@Param("nodeId") UUID nodeId);
+
+    /**
+     * 按存储节点和附件角色统计。
+     */
+    @Query("SELECT a.attachmentRole AS role, COUNT(a) AS cnt, COALESCE(SUM(a.fileSize), 0) AS totalSize " +
+            "FROM AssetAttachment a WHERE a.storageNode.id = :nodeId GROUP BY a.attachmentRole")
+    List<Object[]> countByStorageNodeIdGroupByRole(@Param("nodeId") UUID nodeId);
 }

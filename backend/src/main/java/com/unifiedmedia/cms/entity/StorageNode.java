@@ -53,6 +53,25 @@ public class StorageNode {
     @Builder.Default
     private Boolean isReadonly = false;
 
+    /**
+     * 自动切换阈值（字节）。
+     * 当节点剩余容量低于此值时，写入操作溢出到其他可用节点。
+     * 默认 5GB = 5368709120。
+     */
+    @Column(name = "auto_switch_threshold")
+    @Builder.Default
+    private Long autoSwitchThreshold = 5368709120L;
+
+    /**
+     * 维护中标志（运维临时状态）。
+     * 当节点正在执行跨节点迁移时设为 true，路由引擎和溢出降级跳过此节点。
+     * 迁移完成后设回 false。
+     * 与 isReadonly 语义分离：isReadonly 是业务属性（冷备盘），isMaintaining 是临时运维状态。
+     */
+    @Column(name = "is_maintaining")
+    @Builder.Default
+    private Boolean isMaintaining = false;
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

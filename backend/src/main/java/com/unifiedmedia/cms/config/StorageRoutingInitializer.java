@@ -11,11 +11,14 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.UUID;
+import java.nio.file.Path;
+import java.util.Map;
 
 /**
- * 项目启动时写入基础兜底路由规则。
- * ALL → ALL → 默认本地节点，priority=0，path_template 为最简单的扁平结构。
+ * 项目启动时写入基础兜底路由规则和默认本地存储节点。
+ *
+ * 1. 若系统中无 LOCAL 存储节点，自动创建一个（basePath = 项目目录下的 media-storage/）
+ * 2. 若无兜底路由（ALL → ALL），自动创建一条
  */
 @Slf4j
 @Component
@@ -28,20 +31,28 @@ public class StorageRoutingInitializer {
     @EventListener(ApplicationReadyEvent.class)
     @Transactional
     public void initDefaultRouting() {
-        // 已存在则跳过
-        if (routingRepository.existsByMediaCategoryAndAttachmentRole("ALL", "ALL")) {
-            log.info("[StorageRouting] Default ALL→ALL routing already exists, skipping initialization");
-            return;
-        }
-
-        // 找默认本地节点（第一个 LOCAL 类型的节点）
+        // ── 1. 确保至少存在一个 LOCAL 存储节点 ──
         StorageNode defaultNode = storageNodeRepository.findAll().stream()
                 .filter(n -> "LOCAL".equals(n.getProviderType()))
                 .findFirst()
                 .orElse(null);
 
         if (defaultNode == null) {
-            log.warn("[StorageRouting] No LOCAL storage node found, cannot create default routing");
+            String basePath = resolveDefaultBasePath();
+            defaultNode = StorageNode.builder()
+                    .name("本地存储")
+                    .providerType("LOCAL")
+                    .basePath(basePath)
+                    .connectionConfig("{\"basePath\":\"" + basePath.replace("\"", "\\\"") + "\"}")
+                    .isReadonly(false)
+                    .build();
+            storageNodeRepository.save(defaultNode);
+            log.info("[StorageRouting] Auto-created default LOCAL storage node: name='本地存储', basePath={}", basePath);
+        }
+
+        // ── 2. 确保兜底路由 ALL → ALL 存在 ──
+        if (routingRepository.existsByMediaCategoryAndAttachmentRole("ALL", "ALL")) {
+            log.info("[StorageRouting] Default ALL→ALL routing already exists, skipping");
             return;
         }
 
@@ -56,5 +67,25 @@ public class StorageRoutingInitializer {
         routingRepository.save(fallback);
         log.info("[StorageRouting] Default fallback routing created: ALL→ALL→node '{}' (id={})",
                 defaultNode.getName(), defaultNode.getId());
+    }
+
+    /**
+     * 解析默认本地存储路径：
+     * 1. 项目根目录下的 media-storage/（优先）
+     * 2. fallback 到用户 home 目录下的 .unified-media-cms/media/
+     */
+    private String resolveDefaultBasePath() {
+        String projectRoot = System.getProperty("user.dir");
+        Path mediaPath = Path.of(projectRoot, "media-storage");
+        if (mediaPath.toFile().mkdirs()) {
+            log.info("[StorageRouting] Created media-storage directory: {}", mediaPath.toAbsolutePath());
+        }
+        if (mediaPath.toFile().isDirectory()) {
+            return mediaPath.toAbsolutePath().toString();
+        }
+        // fallback: home directory
+        Path homePath = Path.of(System.getProperty("user.home"), ".unified-media-cms", "media");
+        homePath.toFile().mkdirs();
+        return homePath.toAbsolutePath().toString();
     }
 }

@@ -36,4 +36,7 @@ public class AssetSummaryDto {
 
     /** 标签 */
     private List<String> tagNames;
+
+    /** 封面代理 URL（优先于 coverUrl，走 VFS 代理体系） */
+    private String coverProxyUrl;
 }

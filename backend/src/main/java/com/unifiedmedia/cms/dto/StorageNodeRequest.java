@@ -13,4 +13,5 @@ public class StorageNodeRequest {
     private String providerType; // LOCAL, MINIO, S3
     private Map<String, Object> connectionConfig;
     private Boolean isReadonly;
+    private Long autoSwitchThreshold; // 自动切换阈值（字节），默认 5GB
 }

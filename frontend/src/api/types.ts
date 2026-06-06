@@ -7,6 +7,7 @@ export interface StorageNode {
   connectionConfig: Record<string, unknown> | string
   connectionConfigParsed?: Record<string, unknown>
   isReadonly: boolean
+  autoSwitchThreshold: number
   createdAt: string
 }
 
@@ -15,6 +16,26 @@ export interface StorageNodeRequest {
   providerType: string
   connectionConfig: Record<string, unknown>
   isReadonly?: boolean
+  autoSwitchThreshold?: number
+}
+
+export interface StorageMetrics {
+  totalCapacity: number
+  usedCapacity: number
+  availableCapacity: number
+}
+
+export interface StorageNodeStats {
+  nodeId: string
+  nodeName: string
+  providerType: string
+  autoSwitchThreshold: number
+  isReadonly: boolean
+  metrics: StorageMetrics
+  categoryStats: Array<{ mediaType: string; fileCount: number; totalSize: number }>
+  attachmentStats: Array<{ role: string; count: number; totalSize: number }>
+  trashPendingCount: number
+  trashPendingSize: number
 }
 
 export interface StoragePathSpec {
@@ -106,6 +127,8 @@ export interface AssetDetailResponse {
   externalIds: Array<{ id: string; source: string; identifier: string; url: string | null }>
   mediaTracks: MediaTrack[]
   mediaReviews: MediaReview[]
+  attachments: AssetAttachmentDTO[]
+  coverProxyUrl: string | null
 }
 
 export interface PipelineJob {
@@ -275,4 +298,63 @@ export interface PageResponse<T> {
   page?: number
   size?: number
   nodeLabels?: Record<string, string>
+}
+// === Storage Routing ===
+export interface StorageRouting {
+  id: string
+  mediaCategory: string
+  attachmentRole: string
+  primaryNode: { id: string; name: string; providerType: string }
+  pathTemplate: string
+  priority: number
+}
+
+export interface StorageRoutingRequest {
+  mediaCategory: string
+  attachmentRole: string
+  primaryNode: { id: string }
+  pathTemplate: string
+  priority: number
+}
+
+// === Asset Attachment ===
+export interface AssetAttachmentDTO {
+  id: string
+  assetId: string
+  storageNodeId: string
+  attachmentRole: string
+  fileName: string
+  relativePath: string
+  isPrimary: boolean
+  mimeType: string | null
+  fileSize: number | null
+  sourceUrl: string | null
+  vfsUri: string | null
+  proxyUrl: string | null
+}
+
+// === SysOps Job ===
+export interface SysOpsJobDTO {
+  id: string
+  jobType: string
+  status: string
+  totalCount: number
+  successCount: number
+  failedCount: number
+  payload: Record<string, unknown> | null
+  createdAt: string
+  finishedAt: string | null
+}
+
+// === SysOps Task ===
+export interface SysOpsTaskDTO {
+  id: string
+  job: { id: string }
+  taskKey: string
+  payload: Record<string, unknown> | null
+  status: string
+  errorMessage: string | null
+  retryCount: number
+  createdAt: string
+  finishedAt: string | null
 }

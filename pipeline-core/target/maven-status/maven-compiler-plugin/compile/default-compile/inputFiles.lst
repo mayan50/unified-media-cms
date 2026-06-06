@@ -28,6 +28,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/ScraperSearchResult.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/SearchFieldDef.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/StorageAdapter.java
+/Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/StorageMetrics.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/TaskContext.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/VfsFile.java
 /Users/my/Documents/Project/Java/unified-media-cms/pipeline-core/src/main/java/com/unifiedmedia/cms/pipeline/core/VfsUriResolver.java

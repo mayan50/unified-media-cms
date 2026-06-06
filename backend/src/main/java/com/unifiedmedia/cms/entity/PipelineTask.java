@@ -35,7 +35,7 @@ public class PipelineTask {
     private String scrapeStatus;
 
     @Column(columnDefinition = "TEXT")
-    private String arbitrationData;
+        private String arbitrationData;
 
     private Boolean manualOverride = false;  // PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
 

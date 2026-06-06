@@ -18,11 +18,12 @@ import java.util.UUID;
 
 /**
  * 系统运维 API。
- * 
+ *
  * 提供后台运维操作入口：
- * - 存储节点间文件搬移
+ * - 存储节点间文件搬移（支持范围选项）
  * - Legacy Cover 迁移
- * - Job 执行状态查询
+ * - Job 暂停/恢复/取消
+ * - Task 重试
  */
 @Slf4j
 @RestController
@@ -44,21 +45,25 @@ public class SysOpsController {
     @GetMapping("/jobs/{id}")
     public SysOpsJobDTO getJob(@PathVariable UUID id) {
         SysOpsJob job = jobRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Job not found: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found: " + id));
         return toJobDTO(job);
     }
 
     // ─── Job 创建 ───
 
     /**
-     * 创建存储迁移 Job。
+     * 创建存储迁移 Job（支持范围选项）。
+     * Body: { "sourceNodeId": "...", "targetNodeId": "...", "scope": "ALL" }
+     * scope 可选值：ALL / FILES_ONLY / ATTACHMENTS_ONLY / CATEGORY:BOOK 等
      */
     @PostMapping("/jobs/migrate-storage")
     public SysOpsJobDTO createStorageMigrationJob(@RequestBody Map<String, String> body) {
         UUID sourceNodeId = UUID.fromString(body.get("sourceNodeId"));
         UUID targetNodeId = UUID.fromString(body.get("targetNodeId"));
-        SysOpsJob job = sysOpsService.createStorageMigrationJob(sourceNodeId, targetNodeId);
+        String scope = body.getOrDefault("scope", "ALL");
+        SysOpsJob job = sysOpsService.createStorageMigrationJob(sourceNodeId, targetNodeId, scope);
+        // 即时触发异步执行
+        sysOpsService.executeJobAsync(job.getId());
         return toJobDTO(job);
     }
 
@@ -68,20 +73,38 @@ public class SysOpsController {
     @PostMapping("/jobs/migrate-legacy-covers")
     public SysOpsJobDTO createLegacyCoverMigrationJob() {
         SysOpsJob job = sysOpsService.createLegacyCoverMigrationJob();
+        sysOpsService.executeJobAsync(job.getId());
         return toJobDTO(job);
     }
 
-    // ─── Job 执行 ───
+    // ─── Job 控制 ───
+
+    @PostMapping("/jobs/{id}/pause")
+    public Map<String, Object> pauseJob(@PathVariable UUID id) {
+        sysOpsService.pauseJob(id);
+        return Map.of("id", id, "status", "PAUSED");
+    }
+
+    @PostMapping("/jobs/{id}/resume")
+    public Map<String, Object> resumeJob(@PathVariable UUID id) {
+        sysOpsService.resumeJob(id);
+        return Map.of("id", id, "status", "RUNNING");
+    }
+
+    @PostMapping("/jobs/{id}/cancel")
+    public Map<String, Object> cancelJob(@PathVariable UUID id) {
+        sysOpsService.cancelJob(id);
+        return Map.of("id", id, "status", "CANCELLED");
+    }
 
     /**
-     * 执行一个 Job（同步，逐个处理子任务）。
+     * 手动执行 Job（兼容旧接口）。
      */
     @PostMapping("/jobs/{id}/execute")
     public SysOpsJobDTO executeJob(@PathVariable UUID id) {
-        sysOpsService.executeJob(id);
+        sysOpsService.executeJobAsync(id);
         SysOpsJob job = jobRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "Job not found: " + id));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found: " + id));
         return toJobDTO(job);
     }
 

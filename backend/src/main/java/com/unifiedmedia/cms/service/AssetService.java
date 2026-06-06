@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.dto.AssetDetailResponse;
 import com.unifiedmedia.cms.dto.AssetDetailResponse.*;
+import com.unifiedmedia.cms.dto.AssetAttachmentDTO;
 import com.unifiedmedia.cms.dto.AssetRecommendation;
 import com.unifiedmedia.cms.dto.AssetSummaryDto;
 import com.unifiedmedia.cms.dto.AssetUpdateFullRequest;
@@ -34,6 +35,7 @@ public class AssetService {
     private final ExternalIdRepository externalIdRepository;
     private final MediaTrackRepository mediaTrackRepository;
     private final MediaReviewRepository mediaReviewRepository;
+    private final AssetAttachmentRepository assetAttachmentRepository;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -101,6 +103,18 @@ public class AssetService {
                     .map(Tag::getName).collect(Collectors.toList());
             if (!tagNames.isEmpty()) builder.tagNames(tagNames);
 
+            // 封面代理 URL：优先用 primary COVER attachment
+            List<AssetAttachment> atts = assetAttachmentRepository.findByAssetId(assetId);
+            String coverProxyUrl = atts.stream()
+                    .filter(a -> "COVER".equals(a.getAttachmentRole()) && Boolean.TRUE.equals(a.getIsPrimary()))
+                    .findFirst()
+                    .map(att -> {
+                        String vfsUri = att.getVfsUri();
+                        return vfsUri != null ? "/api/vfs/proxy?uri=" + java.net.URLEncoder.encode(vfsUri, java.nio.charset.StandardCharsets.UTF_8) : null;
+                    })
+                    .orElse(null);
+            if (coverProxyUrl != null) builder.coverProxyUrl(coverProxyUrl);
+
             result.add(builder.build());
         }
         return result;
@@ -153,10 +167,52 @@ public class AssetService {
         List<MediaTrack> mediaTracks = mediaTrackRepository.findByAssetIdOrderByTrackIndexAsc(id);
         List<MediaReview> mediaReviews = mediaReviewRepository.findByAssetIdOrderByCreatedAtDesc(id);
 
-        return new AssetDetailResponse(
-                asset, fileList, bookDetail, creators, tags, categories,
-                externalIdEntries, mediaTracks, mediaReviews
-        );
+        // Attachments + coverProxyUrl
+        List<AssetAttachment> attachments = assetAttachmentRepository.findByAssetId(id);
+        List<AssetAttachmentDTO> attachmentDTOs = attachments.stream().map(att -> {
+            String vfsUri = att.getVfsUri();
+            String proxyUrl = vfsUri != null
+                    ? "/api/vfs/proxy?uri=" + java.net.URLEncoder.encode(vfsUri, java.nio.charset.StandardCharsets.UTF_8)
+                    : null;
+            return AssetAttachmentDTO.builder()
+                    .id(att.getId())
+                    .assetId(att.getAsset() != null ? att.getAsset().getId() : null)
+                    .storageNodeId(att.getStorageNode() != null ? att.getStorageNode().getId() : null)
+                    .attachmentRole(att.getAttachmentRole())
+                    .fileName(att.getFileName())
+                    .relativePath(att.getRelativePath())
+                    .isPrimary(att.getIsPrimary())
+                    .mimeType(att.getMimeType())
+                    .fileSize(att.getFileSize())
+                    .sourceUrl(att.getSourceUrl())
+                    .vfsUri(vfsUri)
+                    .proxyUrl(proxyUrl)
+                    .build();
+        }).collect(Collectors.toList());
+
+        // 封面代理 URL：优先用 primary COVER attachment，fallback 到 asset.coverUrl
+        String coverProxyUrl = attachments.stream()
+                .filter(a -> "COVER".equals(a.getAttachmentRole()) && Boolean.TRUE.equals(a.getIsPrimary()))
+                .findFirst()
+                .map(att -> {
+                    String vfsUri = att.getVfsUri();
+                    return vfsUri != null ? "/api/vfs/proxy?uri=" + java.net.URLEncoder.encode(vfsUri, java.nio.charset.StandardCharsets.UTF_8) : null;
+                })
+                .orElse(null);
+
+        AssetDetailResponse response = new AssetDetailResponse();
+        response.setAsset(asset);
+        response.setFiles(fileList);
+        response.setBookDetail(bookDetail);
+        response.setCreators(creators);
+        response.setTags(tags);
+        response.setCategories(categories);
+        response.setExternalIds(externalIdEntries);
+        response.setMediaTracks(mediaTracks);
+        response.setMediaReviews(mediaReviews);
+        response.setAttachments(attachmentDTOs);
+        response.setCoverProxyUrl(coverProxyUrl);
+        return response;
     }
 
     @Transactional

@@ -38,6 +38,16 @@ const router = createRouter({
           name: 'SettingsPlugins',
           component: () => import('../views/settings/SettingsPluginView.vue'),
         },
+        {
+          path: 'routing',
+          name: 'SettingsRouting',
+          component: () => import('../views/settings/SettingsRoutingView.vue'),
+        },
+        {
+          path: 'ops',
+          name: 'SettingsOps',
+          component: () => import('../views/settings/SettingsOpsView.vue'),
+        },
       ],
     },
     {

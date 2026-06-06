@@ -3,6 +3,7 @@ package com.unifiedmedia.cms.pipeline.storage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
+import com.unifiedmedia.cms.pipeline.core.StorageMetrics;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 
 import java.util.Map;
@@ -92,6 +93,34 @@ public class LocalStorageAdapter implements StorageAdapter {
     @Override
     public void uploadFromSandbox(StorageNode node, Path localSandboxFile, String targetRemotePath) {
         // 本地文件无需上传
+    }
+
+    /**
+     * 本地磁盘容量探针 — 毫秒级 OS 系统调用，零 DB I/O。
+     */
+    @Override
+    public StorageMetrics getStorageMetrics(StorageNode node) {
+        try {
+            Path root = resolveBasePath(node);
+            FileStore store = Files.getFileStore(root);
+            long total = store.getTotalSpace();
+            long usable = store.getUsableSpace();
+            return new StorageMetrics(total, total - usable, usable);
+        } catch (IOException e) {
+            log.error("[LocalStorageAdapter] Failed to get storage metrics for node {}", node.getName(), e);
+            return new StorageMetrics(0, 0, 0);
+        }
+    }
+
+    /**
+     * 检查文件是否存在于本地存储节点上。
+     * 拼接 basePath + relativePath，调用 Files.exists()。
+     */
+    @Override
+    public boolean exists(StorageNode node, String relativePath) {
+        Path root = resolveBasePath(node);
+        Path fullPath = root.resolve(relativePath);
+        return Files.exists(fullPath);
     }
 
     private final ObjectMapper objectMapper = new ObjectMapper();

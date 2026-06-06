@@ -7,6 +7,7 @@ interface AssetSummary {
   id: string
   title: string
   coverUrl: string | null
+  coverProxyUrl?: string | null
   mediaType: string | null
   publishYear: number | null
   authors: string | null
@@ -84,8 +85,8 @@ onMounted(async () => {
         <!-- 封面 -->
         <div class="lib-card-cover">
           <img
-            v-if="a.coverUrl"
-            :src="a.coverUrl"
+            v-if="a.coverProxyUrl || a.coverUrl"
+            :src="a.coverProxyUrl || a.coverUrl"
             :alt="a.title"
             referrerpolicy="no-referrer"
           />

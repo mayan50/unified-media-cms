@@ -18,6 +18,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/ScrapeController.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/SettingsController.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/StorageNodeController.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/StorageRoutingController.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/SysOpsController.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/TagController.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/controller/TemplateController.java
@@ -37,6 +38,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/LlmConfigRequest.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/LlmConfigResponse.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/PageResponse.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/PathProbeResult.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/PendingCountResponse.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/PluginInfoDto.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/dto/PluginReloadResponse.java
@@ -72,11 +74,13 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/SysOpsTask.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/Tag.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/Template.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/entity/TrashFile.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/CharacterType.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/NodeStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/PipelineTaskStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/enums/ScrapeStatus.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/exception/GlobalExceptionHandler.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/exception/InsufficientStorageException.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/core/NodeMetaReader.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/engine/JobSourceScanner.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/pipeline/engine/PipelineFileTaskLifecycleManager.java
@@ -133,6 +137,7 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/SysOpsTaskRepository.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/TagRepository.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/TemplateRepository.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/repository/TrashFileRepository.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/service/AssetService.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/service/CategoryService.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/service/CreatorService.java
@@ -146,5 +151,8 @@
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/service/TagService.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/service/TemplateService.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/service/VfsUriResolverImpl.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/websocket/StorageStatsSubscriberCounter.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/websocket/StorageStatsWsScheduler.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/websocket/WebSocketConfig.java
+/Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/websocket/WebSocketOpsEventPublisher.java
 /Users/my/Documents/Project/Java/unified-media-cms/backend/src/main/java/com/unifiedmedia/cms/websocket/WebSocketPipelineEventPublisher.java
