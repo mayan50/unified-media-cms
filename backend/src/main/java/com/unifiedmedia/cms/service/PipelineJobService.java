@@ -61,7 +61,7 @@ public class PipelineJobService {
     // ==================== 提交作业 ====================
 
     @Transactional
-    public PipelineJob submitJob(String name, UUID templateId, Map<String, Object> inputPath, Map<String, Object> outputPath) {
+    public PipelineJob submitJob(String name, UUID templateId, Map<String, Object> inputPath, Map<String, Object> outputPath, String sourceFileAction) {
         String jobName = (name != null && !name.isBlank()) ? name.trim() : ("Job-" + System.currentTimeMillis());
         if (jobRepository.existsByName(jobName)) throw new IllegalArgumentException("名称已存在: " + jobName);
 
@@ -73,14 +73,20 @@ public class PipelineJobService {
 
         PipelineJob job = PipelineJob.builder().name(jobName).templateId(t.getId()).status("PENDING").executionGraph(graph).build();
         if (inputPath != null && !inputPath.isEmpty()) {
-            Object sid = inputPath.get("storage_node_id");
+            Object sid = inputPath.getOrDefault("storageNodeId", inputPath.get("storage_node_id"));
             if (sid != null && !sid.toString().isBlank()) job.setInputStorageNodeId(UUID.fromString(sid.toString()));
             Object p = inputPath.get("path"); if (p != null) job.setInputPathText(p.toString());
         }
         if (outputPath != null && !outputPath.isEmpty()) {
-            Object sid = outputPath.get("storage_node_id");
+            Object sid = outputPath.getOrDefault("storageNodeId", outputPath.get("storage_node_id"));
             if (sid != null && !sid.toString().isBlank()) job.setOutputStorageNodeId(UUID.fromString(sid.toString()));
             Object p = outputPath.get("path"); if (p != null) job.setOutputPathText(p.toString());
+        }
+        // 源文件处理方式
+        if (sourceFileAction != null && !sourceFileAction.isBlank()) {
+            job.setSourceFileAction(sourceFileAction.toUpperCase());
+        } else {
+            job.setSourceFileAction("NONE");
         }
         return jobRepository.save(job);
     }
@@ -282,6 +288,8 @@ public class PipelineJobService {
         }
         if (job.getInputStorageNodeId() != null) globalConfigs.put("storageNodeId", job.getInputStorageNodeId());
         if (job.getInputPathText() != null) globalConfigs.put("sourceDirectory", job.getInputPathText());
+        // 源文件处理方式
+        globalConfigs.put("sourceFileAction", job.getSourceFileAction() != null ? job.getSourceFileAction() : "NONE");
         return globalConfigs;
     }
 

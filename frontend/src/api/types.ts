@@ -304,7 +304,8 @@ export interface StorageRouting {
   id: string
   mediaCategory: string
   attachmentRole: string
-  primaryNode: { id: string; name: string; providerType: string }
+  primaryNodeId: string
+  primaryNodeName: string
   pathTemplate: string
   priority: number
 }
@@ -312,7 +313,7 @@ export interface StorageRouting {
 export interface StorageRoutingRequest {
   mediaCategory: string
   attachmentRole: string
-  primaryNode: { id: string }
+  primaryNodeId: string
   pathTemplate: string
   priority: number
 }
@@ -329,8 +330,17 @@ export interface AssetAttachmentDTO {
   mimeType: string | null
   fileSize: number | null
   sourceUrl: string | null
+  language: string | null
   vfsUri: string | null
   proxyUrl: string | null
+}
+
+// === Attachment Role ===
+export interface AttachmentRoleDTO {
+  role: string
+  label: string
+  tab: string
+  icon: string
 }
 
 // === SysOps Job ===

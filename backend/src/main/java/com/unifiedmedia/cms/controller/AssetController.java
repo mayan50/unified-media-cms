@@ -79,4 +79,15 @@ public class AssetController {
         assetService.deleteAsset(id);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/batch-delete")
+    public ResponseEntity<Map<String, Object>> batchDelete(@RequestBody Map<String, Object> body) {
+        @SuppressWarnings("unchecked")
+        List<String> ids = (List<String>) body.get("ids");
+        if (ids == null || ids.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "ids 不能为空"));
+        }
+        int deleted = assetService.batchDeleteAssets(ids.stream().map(UUID::fromString).toList());
+        return ResponseEntity.ok(Map.of("deleted", deleted));
+    }
 }

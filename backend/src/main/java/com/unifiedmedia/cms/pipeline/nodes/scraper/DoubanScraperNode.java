@@ -14,6 +14,7 @@ import java.net.SocketTimeoutException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
 @NodeDef(name = "DoubanScraperNode", label = "豆瓣刮削", icon = "🌐", type = NodeType.PROCESSING, description = "从豆瓣自动补全图书元数据和封面图")
@@ -66,7 +67,7 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
         }
 
         throw new ArbitrationRequiredException(getNodeName(),
-                "Found " + candidates.size() + " candidates for: " + cleanTitle,
+                "找到 " + candidates.size() + " 个候选结果: " + cleanTitle,
                 Map.of("aiSuggestion", Map.of("title", originalTitle,
                         "author", context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of()).stream().findFirst().orElse(null)),
                        "candidates", candidates));
@@ -128,8 +129,18 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
             draft.setTitle(result.title());
         }
 
-        if (result.coverUrl() != null && (draft.getCoverUrl() == null || draft.getCoverUrl().isBlank())) {
+        // 封面：产出 VfsSaveCommand，由引擎统一下载落盘
+        if (result.coverUrl() != null && !result.coverUrl().isBlank()
+                && (draft.getCoverUrl() == null || draft.getCoverUrl().isBlank())) {
             draft.setCoverUrl(result.coverUrl());
+            // 图片命名统一用 cover-{6位随机hex} 格式，后缀由 HttpTransferStrategy Tika 推断
+            context.addCommand(VfsSaveCommand.fromUri(
+                    result.coverUrl(),
+                    MediaCategory.BOOK,
+                    AssetRole.COVER,
+                    TargetEntityType.ASSET_ATTACHMENT,
+                    generateCoverFileName()
+            ));
         }
 
         // 外部 ID
@@ -137,6 +148,16 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
             String doubanUrl = "https://book.douban.com/subject/" + result.externalId();
             draft.addExternalId("douban", result.externalId(), doubanUrl);
         }
+    }
+
+    /**
+     * 生成封面标准化文件名：cover-{6位随机hex}
+     * 后缀由 HttpTransferStrategy 下载后通过 Tika 推断填入 relativePath。
+     */
+    private String generateCoverFileName() {
+        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase();
+        while (hex.length() < 6) hex = "0" + hex;
+        return "cover-" + hex;
     }
 
     private String generateRandomBid() {

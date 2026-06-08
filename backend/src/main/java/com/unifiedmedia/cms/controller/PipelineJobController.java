@@ -22,7 +22,7 @@ public class PipelineJobController {
 
     @PostMapping
     public ResponseEntity<PipelineJob> createJob(@RequestBody JobSubmitRequest req) {
-        return ResponseEntity.ok(jobService.submitJob(req.getName(), req.getTemplateId(), req.getInputPath(), req.getOutputPath()));
+        return ResponseEntity.ok(jobService.submitJob(req.getName(), req.getTemplateId(), req.getInputPath(), req.getOutputPath(), req.getSourceFileAction()));
     }
 
     @PostMapping("/{jobId}/start")

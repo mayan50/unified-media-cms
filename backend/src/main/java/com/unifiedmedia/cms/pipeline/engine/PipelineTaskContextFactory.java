@@ -30,13 +30,14 @@ public class PipelineTaskContextFactory {
     private final CreatorRepository creatorRepository;
     private final BookDetailRepository bookDetailRepository;
     private final PipelineTaskRepository taskRepository;
+    private final AssetFileRepository assetFileRepository;
     private final AssetDraftMapper assetDraftMapper;
     private final MediaDetailDraftMapper mediaDetailDraftMapper;
 
     @Transactional
     public PipelineTaskContext buildContext(UUID jobId, VfsFile file, Map<String, Object> globalConfigs) {
         Asset asset = findOrCreateAsset(jobId, file);
-        PipelineTaskContext ctx = new PipelineTaskContext(UUID.randomUUID(), asset.getId());
+        PipelineTaskContext ctx = new PipelineTaskContext(UUID.randomUUID(), asset.getId(), jobId);
         ctx.setTargetFile(file);
 
         // Draft 由 Mapper 生成，避免手动 setter
@@ -76,7 +77,7 @@ public class PipelineTaskContextFactory {
         }
 
         // Use the original task ID for logging continuity
-        PipelineTaskContext ctx = new PipelineTaskContext(task.getId(), assetId);
+        PipelineTaskContext ctx = new PipelineTaskContext(task.getId(), assetId, task.getJobId());
 
         // Reconstruct VfsFile from Task.filePath (local file scenario)
         VfsFile vfsFile = VfsFile.builder()
@@ -108,6 +109,8 @@ public class PipelineTaskContextFactory {
         if (job.getInputPathText() != null) {
             ctx.setPipelineData("sourceDirectory", job.getInputPathText());
         }
+        // 源文件处理方式
+        ctx.setPipelineData("sourceFileAction", job.getSourceFileAction() != null ? job.getSourceFileAction() : "NONE");
 
         // Restore manualOverride flag from Task if present
         if (task.getManualOverride() != null && task.getManualOverride()) {
@@ -117,7 +120,35 @@ public class PipelineTaskContextFactory {
         return ctx;
     }
 
+    /**
+     * 查找或创建资产 — 支持跨 Job 复用。
+     * <p>
+     * 查找顺序：
+     * 1. 同 Job 内已有 Task 匹配（同路径）→ 复用其 assetId
+     * 2. 跨 Job 查 asset_files 表，按源文件路径 + 存储节点匹配 → 复用已有资产
+     * 3. 都没找到 → 新建资产
+     */
     private Asset findOrCreateAsset(UUID jobId, VfsFile file) {
+        // ① 同 Job 内 Task 匹配
+        Asset sameJobAsset = findBySameJobTask(jobId, file);
+        if (sameJobAsset != null) return sameJobAsset;
+
+        // ② 跨 Job：通过源文件路径查 asset_files，找到已有资产
+        Asset existingAsset = findByExistingFile(file);
+        if (existingAsset != null) {
+            log.info("[PipelineTaskContextFactory] Reusing existing asset: id={}, title={}, for file={}",
+                    existingAsset.getId(), existingAsset.getTitle(), file.getRemotePath());
+            return existingAsset;
+        }
+
+        // ③ 新建
+        return createAsset(file);
+    }
+
+    /**
+     * 同 Job 内 Task 匹配 — 原有逻辑保留。
+     */
+    private Asset findBySameJobTask(UUID jobId, VfsFile file) {
         List<PipelineTask> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
         for (int i = tasks.size() - 1; i >= 0; i--) {
             String remotePath = file.getRemotePath();
@@ -125,11 +156,25 @@ public class PipelineTaskContextFactory {
             if (remotePath != null && remotePath.equals(taskFilePath)) {
                 PipelineTask prev = tasks.get(i);
                 if (prev.getAssetId() != null) {
-                    return assetRepository.findById(prev.getAssetId()).orElseGet(() -> createAsset(file));
+                    return assetRepository.findById(prev.getAssetId()).orElse(null);
                 }
             }
         }
-        return createAsset(file);
+        return null;
+    }
+
+    /**
+     * 跨 Job 查找 — 按源文件路径在 asset_files 中找已有记录，复用其关联的 Asset。
+     * 源文件在 VfsFile 中的 remotePath 就是原始输入路径（如 local://nodeId/path 或绝对路径）。
+     */
+    private Asset findByExistingFile(VfsFile file) {
+        if (file.getRemotePath() == null || file.getStorageNodeId() == null) return null;
+
+        // 尝试按源文件路径直接匹配
+        return assetFileRepository.findByRemotePathAndStorageNodeId(
+                        file.getRemotePath(), file.getStorageNodeId())
+                .map(af -> assetRepository.findById(af.getAssetId()).orElse(null))
+                .orElse(null);
     }
 
     private Asset createAsset(VfsFile file) {

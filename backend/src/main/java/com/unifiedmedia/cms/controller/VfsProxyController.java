@@ -5,22 +5,25 @@ import com.unifiedmedia.cms.pipeline.core.VfsUriResolver;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.tika.Tika;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.File;
+import java.io.InputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 /**
  * VFS 文件流代理接口。
- * 
+ *
  * GET /api/vfs/proxy?uri=local://{nodeId}/{path}
- * 
+ *
  * - 注入 HTTP 强缓存头（Cache-Control: public, max-age=604800, immutable）
  * - Spring MVC 自动支持 Http Range（配置 spring.web.resources.add-mappings=true）
  */
@@ -31,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 public class VfsProxyController {
 
     private static final long CACHE_MAX_AGE = 604800L; // 7 days
+    private static final Tika TIKA = new Tika();
 
     private final VfsUriResolver vfsUriResolver;
     private final StorageNodeRepository storageNodeRepository;
@@ -92,7 +96,7 @@ public class VfsProxyController {
         Resource resource = new FileSystemResource(file);
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(guessMediaType(vfsUri));
+        headers.setContentType(detectMediaType(file, vfsUri));
         headers.setCacheControl(
                 CacheControl.maxAge(CACHE_MAX_AGE, TimeUnit.SECONDS)
                         .cachePublic().immutable());
@@ -103,17 +107,59 @@ public class VfsProxyController {
                 .body(resource);
     }
 
-    private MediaType guessMediaType(String vfsUri) {
+    /**
+     * 检测文件的真实 MIME 类型。
+     * <p>
+     * 策略：先按 URL 后缀快速匹配，如果后缀不认识（如 .php/.asp/.do 等动态图片接口），
+     * 则用 Apache Tika 读取文件头部魔数推断真实类型。
+     * <p>
+     * 这解决了晋江 novelimage.php 等动态图片接口返回 octet-stream 导致浏览器无法渲染的问题。
+     */
+    private MediaType detectMediaType(File file, String vfsUri) {
+        // 第一步：按 URL 后缀快速匹配（零开销）
+        MediaType byExtension = guessMediaTypeByExtension(vfsUri);
+        if (byExtension != MediaType.APPLICATION_OCTET_STREAM) {
+            return byExtension;
+        }
+
+        // 第二步：后缀不认识，用 Tika 探测文件内容
+        try {
+            String detected = TIKA.detect(file);
+            MediaType mediaType = MediaType.parseMediaType(detected);
+            log.debug("[VfsProxy] Tika detected {} for file with unknown extension: {}", detected, file.getName());
+            return mediaType;
+        } catch (Exception e) {
+            log.warn("[VfsProxy] Tika detection failed, fallback to octet-stream for: {}", file.getName());
+            return MediaType.APPLICATION_OCTET_STREAM;
+        }
+    }
+
+    /**
+     * 按 URL 后缀猜测 MIME 类型（快速路径）。
+     */
+    private MediaType guessMediaTypeByExtension(String vfsUri) {
         String lower = vfsUri.toLowerCase();
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG;
         if (lower.endsWith(".png")) return MediaType.IMAGE_PNG;
         if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF;
         if (lower.endsWith(".webp")) return MediaType.parseMediaType("image/webp");
+        if (lower.endsWith(".bmp")) return MediaType.parseMediaType("image/bmp");
+        if (lower.endsWith(".svg")) return MediaType.parseMediaType("image/svg+xml");
+        if (lower.endsWith(".avif")) return MediaType.parseMediaType("image/avif");
+        if (lower.endsWith(".ico")) return MediaType.parseMediaType("image/x-icon");
+        if (lower.endsWith(".tiff") || lower.endsWith(".tif")) return MediaType.parseMediaType("image/tiff");
         if (lower.endsWith(".pdf")) return MediaType.APPLICATION_PDF;
         if (lower.endsWith(".mp4")) return MediaType.parseMediaType("video/mp4");
+        if (lower.endsWith(".mkv")) return MediaType.parseMediaType("video/x-matroska");
+        if (lower.endsWith(".webm")) return MediaType.parseMediaType("video/webm");
         if (lower.endsWith(".mp3")) return MediaType.parseMediaType("audio/mpeg");
+        if (lower.endsWith(".flac")) return MediaType.parseMediaType("audio/flac");
+        if (lower.endsWith(".ogg") || lower.endsWith(".oga")) return MediaType.parseMediaType("audio/ogg");
         if (lower.endsWith(".srt")) return MediaType.parseMediaType("text/srt");
         if (lower.endsWith(".nfo")) return MediaType.TEXT_PLAIN;
+        if (lower.endsWith(".xml")) return MediaType.APPLICATION_XML;
+        if (lower.endsWith(".json")) return MediaType.APPLICATION_JSON;
+        if (lower.endsWith(".zip")) return MediaType.parseMediaType("application/zip");
         return MediaType.APPLICATION_OCTET_STREAM;
     }
 
@@ -125,8 +171,6 @@ public class VfsProxyController {
             return storageNodeRepository.findById(nodeId)
                     .map(node -> {
                         if (node.getBasePath() != null && !node.getBasePath().isBlank()) return node.getBasePath();
-                        java.util.Map<String, Object> cfg = node.getConfig();
-                        if (cfg != null && cfg.get("basePath") instanceof String bp) return bp;
                         return "/";
                     }).orElse(null);
         } catch (Exception e) {

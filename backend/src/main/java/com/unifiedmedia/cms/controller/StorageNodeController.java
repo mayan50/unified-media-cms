@@ -41,7 +41,8 @@ public class StorageNodeController {
     public ResponseEntity<StorageNode> createNode(@Valid @RequestBody StorageNodeRequest request) {
         StorageNode node = storageService.createNode(
                 request.getName(), request.getProviderType(),
-                request.getConnectionConfig(), request.getIsReadonly()
+                request.getConnectionConfig(), request.getIsReadonly(),
+                request.getBasePath()
         );
         return ResponseEntity.ok(node);
     }
@@ -53,7 +54,7 @@ public class StorageNodeController {
         StorageNode node = storageService.updateNode(
                 id, request.getName(), request.getProviderType(),
                 request.getConnectionConfig(), request.getIsReadonly(),
-                request.getAutoSwitchThreshold()
+                request.getAutoSwitchThreshold(), request.getBasePath()
         );
         return ResponseEntity.ok(node);
     }

@@ -1,6 +1,8 @@
 package com.unifiedmedia.cms.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.unifiedmedia.cms.config.VfsUriSerializer;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -30,6 +32,7 @@ public class Asset {
     @Column(name = "publish_year")
     private Integer publishYear;
 
+    @JsonSerialize(using = VfsUriSerializer.class)
     @Column(name = "cover_url", length = 2000)
     private String coverUrl;
 

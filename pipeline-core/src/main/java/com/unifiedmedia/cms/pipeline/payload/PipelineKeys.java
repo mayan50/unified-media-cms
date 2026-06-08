@@ -6,9 +6,18 @@ package com.unifiedmedia.cms.pipeline.payload;
 public final class PipelineKeys {
     private PipelineKeys() {}
 
-    public static final String TARGET_PATH = "targetPath";
-    public static final String EXTRACTED_TEXT = "extractedText";
+    /** @deprecated 使用沙盒文件 + VfsSaveCommand 替代 byte[] 传递 */
+    @Deprecated
     public static final String CONVERTED_EPUB = "convertedEpubBytes";
+
+    /** 沙盒中的 EPUB 文件（替代 CONVERTED_EPUB byte[] 传递，避免 OOM） */
+    public static final String CONVERTED_EPUB_SANDBOX = "convertedEpubSandbox";
+
+    /** @deprecated 使用 StorageRoutingService 动态路由替代硬编码路径 */
+    @Deprecated
+    public static final String TARGET_PATH = "targetPath";
+
+    public static final String EXTRACTED_TEXT = "extractedText";
     public static final String SELECTED_RESULT = "selectedResult";
     public static final String ROUTER_CONDITION = "routerCondition";
     public static final String ROUTER_BRANCH = "routerBranch";

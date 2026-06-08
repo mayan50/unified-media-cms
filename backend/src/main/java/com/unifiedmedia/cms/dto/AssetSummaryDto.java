@@ -1,5 +1,7 @@
 package com.unifiedmedia.cms.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.unifiedmedia.cms.config.VfsUriSerializer;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -18,7 +20,10 @@ import java.util.UUID;
 public class AssetSummaryDto {
     private UUID id;
     private String title;
+
+    @JsonSerialize(using = VfsUriSerializer.class)
     private String coverUrl;
+
     private String mediaType;
     private Integer publishYear;
 
@@ -38,5 +43,6 @@ public class AssetSummaryDto {
     private List<String> tagNames;
 
     /** 封面代理 URL（优先于 coverUrl，走 VFS 代理体系） */
+    @JsonSerialize(using = VfsUriSerializer.class)
     private String coverProxyUrl;
 }

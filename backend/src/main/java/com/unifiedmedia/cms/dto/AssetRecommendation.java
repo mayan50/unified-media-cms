@@ -1,5 +1,7 @@
 package com.unifiedmedia.cms.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.unifiedmedia.cms.config.VfsUriSerializer;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -12,6 +14,9 @@ import java.util.UUID;
 public class AssetRecommendation {
     private UUID id;
     private String title;
+
+    @JsonSerialize(using = VfsUriSerializer.class)
     private String coverUrl;
+
     private String mediaType;
 }

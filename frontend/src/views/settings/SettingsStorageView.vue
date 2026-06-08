@@ -136,12 +136,14 @@ function openEdit(n: any) {
   const parts = bytesToThresholdParts(threshold)
   thresholdValue.value = parts.value
   thresholdUnit.value = parts.unit
-  const c = typeof n.connectionConfig === 'string' ? JSON.parse(n.connectionConfig) : n.connectionConfig
   if (n.providerType === 'LOCAL') {
-    localPath.value = c?.basePath || '/'
-    originalLocalPath.value = c?.basePath || '/'
+    localPath.value = n.basePath || '/'
+    originalLocalPath.value = n.basePath || '/'
   } else {
+    const c = typeof n.connectionConfig === 'string' ? JSON.parse(n.connectionConfig) : n.connectionConfig
     minioConf.value = { endpoint: c?.endpoint || '', bucket: c?.bucket || '', accessKey: c?.accessKey || '', secretKey: c?.secretKey || '' }
+    localPath.value = '/'
+    originalLocalPath.value = '/'
   }
   dialogVisible.value = true
 }
@@ -152,13 +154,14 @@ async function save() {
 
   if (!editId.value) {
     // 新建
-    const cfg = form.value.providerType === 'LOCAL' ? { basePath: localPath.value } : { ...minioConf.value }
+    const cfg = form.value.providerType === 'LOCAL' ? {} : { ...minioConf.value }
     const payload = {
       name: form.value.name,
       providerType: form.value.providerType,
       connectionConfig: cfg,
       isReadonly: form.value.isReadonly,
-      autoSwitchThreshold: form.value.autoSwitchThreshold
+      autoSwitchThreshold: form.value.autoSwitchThreshold,
+      basePath: form.value.providerType === 'LOCAL' ? localPath.value : null
     }
     try {
       await createStorageNode(payload)
@@ -197,13 +200,14 @@ async function save() {
 
 async function doSave() {
   if (!editId.value) return
-  const cfg = form.value.providerType === 'LOCAL' ? { basePath: localPath.value } : { ...minioConf.value }
+  const cfg = form.value.providerType === 'LOCAL' ? {} : { ...minioConf.value }
   const payload = {
     name: form.value.name,
     providerType: form.value.providerType,
     connectionConfig: cfg,
     isReadonly: form.value.isReadonly,
-    autoSwitchThreshold: form.value.autoSwitchThreshold
+    autoSwitchThreshold: form.value.autoSwitchThreshold,
+    basePath: form.value.providerType === 'LOCAL' ? localPath.value : null
   }
   try {
     await updateStorageNode(editId.value, payload)
@@ -296,8 +300,8 @@ async function doDelete() {
           <div class="storage-threshold-value">{{ thresholdDisplay(n) }}</div>
         </div>
 
-        <!-- 连接路径 -->
-        <code class="storage-path">{{ n.connectionConfig?.basePath || n.connectionConfig?.endpoint || '-' }}</code>
+        <!-- 存储路径 -->
+        <code class="storage-path">{{ n.basePath || n.connectionConfig?.endpoint || '-' }}</code>
       </div>
 
       <div v-if="!nodes.length && !loading" class="text-caption text-disabled text-center py-8" style="grid-column:1/-1">暂无存储节点</div>

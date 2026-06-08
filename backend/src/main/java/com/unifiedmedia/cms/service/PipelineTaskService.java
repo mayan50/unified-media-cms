@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.service;
 
 import com.unifiedmedia.cms.entity.*;
+import com.unifiedmedia.cms.config.VfsUriConverter;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class PipelineTaskService {
     private final CategoryRepository categoryRepository;
     private final ExternalIdRepository externalIdRepository;
     private final NodeRegistry nodeRegistry;
+    private final VfsUriConverter vfsUriConverter;
 
     // ==================== 查询 ====================
 
@@ -70,7 +72,7 @@ public class PipelineTaskService {
                 assetRepository.findById(t.getAssetId()).ifPresent(asset -> {
                     Map<String, Object> assetSummary = new LinkedHashMap<>();
                     assetSummary.put("title", asset.getTitle());
-                    assetSummary.put("coverUrl", asset.getCoverUrl());
+                    assetSummary.put("coverUrl", vfsUriConverter.toProxyUrl(asset.getCoverUrl()));
                     assetSummary.put("mediaType", asset.getMediaType());
                     item.put("assetSummary", assetSummary);
 

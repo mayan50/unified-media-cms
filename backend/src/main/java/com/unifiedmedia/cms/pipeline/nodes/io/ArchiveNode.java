@@ -1,35 +1,29 @@
 package com.unifiedmedia.cms.pipeline.nodes.io;
 
-import com.unifiedmedia.cms.entity.*;
-import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
-import com.unifiedmedia.cms.repository.*;
 import com.unifiedmedia.cms.pipeline.core.*;
-import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
+import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
-import com.unifiedmedia.cms.pipeline.spi.RelationMerger;
-import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import lombok.extern.slf4j.Slf4j;
 
+import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.*;
+import java.util.UUID;
 
+/**
+ * 归档节点 — 重构后只产出 VfsSaveCommand，不直接执行 I/O。
+ * <p>
+ * 原有的文件写入和 repository.save() 逻辑已下沉到 VfsSaveExecutor，
+ * 本节点只负责将文件信息转为落盘指令放入 Context。
+ */
 @Slf4j
 @NodeDef(name = "ArchiveNode", label = "归档写入", icon = "📦", type = NodeType.OUTPUT,
-        description = "将处理完成的文件写入目标媒体库目录并入库")
+        description = "将处理完成的文件产出落盘指令，由引擎统一执行")
 public class ArchiveNode extends BaseOutputNode implements EntityDataOperator {
 
-    private final AssetFileRepository mediaFileRepository;
-    private final StorageAdapterRegistry adapterRegistry;
-
-    public ArchiveNode(AssetFileRepository mediaFileRepository,
-                       StorageAdapterRegistry adapterRegistry) {
+    public ArchiveNode() {
         super("ArchiveNode", "归档写入", "📦",
-                "将处理完成的文件写入目标媒体库目录并入库",
-                List.of(), List.of());
-        this.mediaFileRepository = mediaFileRepository;
-        this.adapterRegistry = adapterRegistry;
+                "将处理完成的文件产出落盘指令，由引擎统一执行",
+                java.util.List.of(), java.util.List.of());
     }
 
     @Override
@@ -46,56 +40,45 @@ public class ArchiveNode extends BaseOutputNode implements EntityDataOperator {
 
         VfsFile target = context instanceof PipelineTaskContext ptc ? ptc.getTargetFile() : null;
 
-        // EPUB 文件写入（纯文件 I/O，不涉及数据库）
-        byte[] epubBytes = context.getPipelineData(PipelineKeys.CONVERTED_EPUB, byte[].class);
-        if (epubBytes != null) {
-            writeEpubFile(context, target, epubBytes);
-            context.addLog("ok", "写入 EPUB 文件: " + epubBytes.length + " 字节");
+        // 产出原始文件落盘指令
+        if (target != null && target.getLocalPath() != null) {
+            String vfsUri = target.getProviderType().toLowerCase() + "://" + target.getStorageNodeId() + "/" + target.getRemotePath();
+            // 源文件处理方式 — 仅对 ORIGINAL_SOURCE 角色生效
+            String actionStr = context.getPipelineData("sourceFileAction", String.class);
+            SourceFileAction action = actionStr != null ? SourceFileAction.valueOf(actionStr.toUpperCase()) : SourceFileAction.NONE;
+            context.addCommand(VfsSaveCommand.fromUri(
+                    vfsUri,
+                    MediaCategory.BOOK,
+                    AssetRole.ORIGINAL_SOURCE,
+                    TargetEntityType.ASSET_FILE,
+                    target.getFileName(),
+                    action
+            ));
+            context.addLog("ok", "产出原始文件落盘指令: " + target.getFileName());
         }
 
-        // 记录原始文件
-
-        if (target != null) {
-            AssetFile originalFile = AssetFile.builder()
-                    .assetId(assetId).storageNodeId(target.getStorageNodeId())
-                    .mediaFormat(target.getFormat() != null ? target.getFormat().getExtension() : "UNKNOWN")
-                    .remotePath(target.getRemotePath())
-                    .fileName(target.getFileName())
-                    .mimeType(target.getMimeType() != null ? target.getMimeType() : "application/octet-stream")
-                    .mediaCategory("BOOK").build();
-            mediaFileRepository.save(originalFile);
-            context.addLog("ok", "记录原始文件");
+        // 产出 EPUB 转换结果落盘指令（从沙盒文件）
+        File epubSandbox = context.getPipelineData(PipelineKeys.CONVERTED_EPUB_SANDBOX, File.class);
+        if (epubSandbox != null && epubSandbox.exists()) {
+            String epubFileName = target != null
+                    ? target.getFileName().replaceAll("\\.(txt|TXT)$", ".epub")
+                    : "output.epub";
+            context.addCommand(VfsSaveCommand.fromSandbox(
+                    epubSandbox,
+                    MediaCategory.BOOK,
+                    AssetRole.EPUB_CONVERTED,
+                    TargetEntityType.ASSET_FILE,
+                    epubFileName
+            ));
+            context.addLog("ok", "产出 EPUB 落盘指令: " + epubFileName);
         }
 
-        context.addLog("ok", "归档完成: id=" + assetId + ", 标题=" + draft.getTitle());
-        log.info("[ArchiveNode] Asset archived: id={}, title={}", assetId, draft.getTitle());
+        // 封面落盘指令由刮削节点产出，归档节点不再重复产出。
+        // 历史原因：归档节点曾产出封面指令，但刮削节点已发射 VfsSaveCommand，
+        // 如果归档节点再产出（此时 draft.coverUrl 可能已是 VFS URI），
+        // 会走 VfsUriTransferStrategy 导致 .php 等错误后缀无法修正。
 
-        // 远端文件清理：委托给 StorageAdapter
-        if (target != null && target.getProviderType() != null) {
-            adapterRegistry.getAdapter(target.getProviderType()).cleanupAfterProcessing(target);
-        }
-    }
-
-    private void writeEpubFile(TaskContext context, VfsFile target, byte[] epubBytes) throws IOException {
-        String outputDir = "/tmp/unified-media-cms/output";
-        UUID outputNodeId = null;
-        Object targetPath = context.getPipelineData(PipelineKeys.TARGET_PATH, Object.class);
-        if (targetPath instanceof Map<?, ?> tp) {
-            Object p = tp.get("path");
-            if (p != null) outputDir = p.toString();
-            Object sid = tp.get("storage_node_id");
-            if (sid != null && !sid.toString().isBlank()) outputNodeId = UUID.fromString(sid.toString());
-        }
-        String epubFileName = target.getFileName().replaceAll("\\.(txt|TXT)$", ".epub");
-        Path epubPath = Path.of(outputDir, epubFileName);
-        Files.createDirectories(epubPath.getParent());
-        Files.write(epubPath, epubBytes);
-        AssetFile epubFile = AssetFile.builder()
-                .assetId(context.getAssetId()).storageNodeId(outputNodeId)
-                .mediaFormat("EPUB").remotePath(epubFileName)
-                .fileName(epubFileName).fileSize((long) epubBytes.length)
-                .mimeType("application/epub+zip").mediaCategory("BOOK").build();
-        mediaFileRepository.save(epubFile);
-        log.info("[ArchiveNode] EPUB written: path={}, size={}", epubPath, epubBytes.length);
+        context.addLog("ok", "归档指令产出完成: id=" + assetId + ", 标题=" + draft.getTitle());
+        log.info("[ArchiveNode] Commands emitted: id={}, title={}", assetId, draft.getTitle());
     }
 }

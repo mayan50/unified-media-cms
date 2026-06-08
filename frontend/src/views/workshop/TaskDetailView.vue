@@ -377,6 +377,16 @@ function taskDisplayName(t: any) {
 }
 
 function sts(s: string) { return taskStatusCfg[s] || { label: s, color: '#8e92a8' } }
+
+const scrapeStatusCfg: Record<string, { label: string; color: string }> = {
+  PENDING:      { label: '待刮削', color: '#8e92a8' },
+  RUNNING:      { label: '刮削中', color: '#5b8def' },
+  SUCCESS:      { label: '已匹配', color: '#3dd68c' },
+  MULTI_RESULT: { label: '多个候选', color: '#f0a840' },
+  NO_DATA:      { label: '无数据', color: '#8e92a8' },
+  FAILED:       { label: '刮削失败', color: '#f06580' },
+}
+function scrapeLabel(s: string) { return scrapeStatusCfg[s]?.label || s }
 function fmt(d: string) { if (!d) return '-'; return new Date(d).toLocaleString('zh-CN') }
 
 function getCoverUrl() {
@@ -570,7 +580,7 @@ function connectWs(taskId: string) {
               :loading="deleting" @click="deleteDialog = true" />
             <span class="stb" :style="{ background: sts(task.status).color }">{{ sts(task.status).label }}</span>
             <span v-if="task.scrapeStatus && task.scrapeStatus !== 'PENDING'" class="stb scrape-status"
-              :class="task.scrapeStatus">{{ task.scrapeStatus }}</span>
+              :class="task.scrapeStatus">{{ scrapeLabel(task.scrapeStatus) }}</span>
           </div>
 
           <!-- Metadata row -->

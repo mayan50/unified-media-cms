@@ -36,6 +36,8 @@ spring:
 app:
   pipeline:
     default-template-name: default-book-pipeline
+  vfs:
+    proxy-base-url: "/api/vfs/proxy?uri="
 
 cms:
   plugin:

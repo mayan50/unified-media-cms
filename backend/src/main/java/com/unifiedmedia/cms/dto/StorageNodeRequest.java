@@ -14,4 +14,5 @@ public class StorageNodeRequest {
     private Map<String, Object> connectionConfig;
     private Boolean isReadonly;
     private Long autoSwitchThreshold; // 自动切换阈值（字节），默认 5GB
+    private String basePath; // 存储根路径（一级字段，不再放 connectionConfig）
 }

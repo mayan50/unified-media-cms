@@ -49,11 +49,13 @@ public class StorageService {
     }
 
     @Transactional
-    public StorageNode createNode(String name, String providerType, Map<String, Object> connectionConfig, Boolean isReadonly) {
+    public StorageNode createNode(String name, String providerType, Map<String, Object> connectionConfig,
+                                   Boolean isReadonly, String basePath) {
         StorageNode node = StorageNode.builder()
                 .name(name)
                 .providerType(providerType)
                 .connectionConfig(serializeJson(connectionConfig))
+                .basePath(basePath)
                 .isReadonly(isReadonly != null ? isReadonly : false)
                 .autoSwitchThreshold(5368709120L) // 默认 5GB
                 .build();
@@ -63,7 +65,7 @@ public class StorageService {
     @Transactional
     public StorageNode updateNode(UUID id, String name, String providerType,
                                    Map<String, Object> connectionConfig, Boolean isReadonly,
-                                   Long autoSwitchThreshold) {
+                                   Long autoSwitchThreshold, String basePath) {
         StorageNode node = storageNodeRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Storage node not found: " + id));
 
@@ -82,6 +84,7 @@ public class StorageService {
         if (connectionConfig != null) node.setConnectionConfig(serializeJson(connectionConfig));
         if (isReadonly != null) node.setIsReadonly(isReadonly);
         if (autoSwitchThreshold != null) node.setAutoSwitchThreshold(autoSwitchThreshold);
+        if (basePath != null) node.setBasePath(basePath);
         return storageNodeRepository.save(node);
     }
 

@@ -274,7 +274,12 @@ public class PipelineOrchestrator {
             assetDraftMapper.mergeDraftToEntity(context.getAssetDraft(), managedAsset);
 
             MediaDetail managedDetail = bookDetailRepository.findByAssetId(context.getAssetId()).orElse(null);
-            if (context.getDetailDraft() != null && managedDetail != null) {
+            if (context.getDetailDraft() != null) {
+                // BookDetail 不存在时创建新记录（首次刮削场景）
+                if (managedDetail == null) {
+                    managedDetail = com.unifiedmedia.cms.entity.BookDetail.builder()
+                            .assetId(context.getAssetId()).build();
+                }
                 detailDraftMapper.mergeDraftToEntity(context.getDetailDraft(), managedDetail);
                 if (managedDetail instanceof com.unifiedmedia.cms.entity.BookDetail bd) {
                     bookDetailRepository.save(bd);

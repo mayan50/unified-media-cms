@@ -636,10 +636,6 @@ public class SysOpsService {
         if (node.getBasePath() != null && !node.getBasePath().isBlank()) {
             return node.getBasePath();
         }
-        Map<String, Object> config = node.getConfig();
-        if (config != null && config.get("basePath") instanceof String bp) {
-            return bp;
-        }
         return "/";
     }
 

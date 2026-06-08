@@ -10,4 +10,6 @@ public class JobSubmitRequest {
     private UUID templateId;
     private Map<String, Object> inputPath;
     private Map<String, Object> outputPath;
+    /** 源文件处理方式: NONE, COPY, MOVE, HARDLINK, SYMLINK */
+    private String sourceFileAction;
 }

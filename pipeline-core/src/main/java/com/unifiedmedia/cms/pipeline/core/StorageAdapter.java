@@ -36,6 +36,21 @@ public interface StorageAdapter {
         throw new UnsupportedOperationException("rename not supported by " + supports());
     }
 
+    /** 复制文件到新路径（可选）— LOCAL=Files.copy, S3=CopyObject, WebDAV=COPY */
+    default void copyTo(StorageNode node, String sourcePath, String targetPath) {
+        throw new UnsupportedOperationException("copyTo not supported by " + supports());
+    }
+
+    /** 创建硬链接（可选）— 仅 LOCAL 支持，同文件系统零额外空间 */
+    default void hardlink(StorageNode node, String sourcePath, String targetPath) {
+        throw new UnsupportedOperationException("hardlink not supported by " + supports());
+    }
+
+    /** 创建软链接（可选）— 仅 LOCAL 支持，跨文件系统零额外空间 */
+    default void symlink(StorageNode node, String sourcePath, String targetPath) {
+        throw new UnsupportedOperationException("symlink not supported by " + supports());
+    }
+
     /**
      * 获取存储节点的容量指标。
      * 本地存储：FileStore.getTotalSpace/getUsableSpace（毫秒级，零 DB I/O）

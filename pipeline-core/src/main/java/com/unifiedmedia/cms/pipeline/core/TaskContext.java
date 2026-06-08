@@ -1,5 +1,6 @@
 package com.unifiedmedia.cms.pipeline.core;
 
+import java.io.File;
 import java.util.List;
 import java.util.UUID;
 
@@ -15,6 +16,7 @@ public interface TaskContext {
 
     UUID getTaskId();
     UUID getAssetId();
+    UUID getJobId();
 
     // ── 草稿访问 ──
 
@@ -23,6 +25,31 @@ public interface TaskContext {
 
     MediaDetailDraft getDetailDraft();
     void setDetailDraft(MediaDetailDraft draft);
+
+    // ── 指令收集 ──
+
+    /**
+     * 收集落盘指令。Node 执行时调用，将 VfsSaveCommand 放入内存列表。
+     */
+    void addCommand(PipelineCommand cmd);
+
+    /**
+     * 获取所有已收集的指令。Executor 在收尾阶段调用。
+     */
+    List<PipelineCommand> getCommands();
+
+    // ── 沙盒文件管理 ──
+
+    /**
+     * 申请沙盒文件路径。路径格式：/tmp/unified-media-cms/sandbox/{jobId}/{taskId}/{fileName}
+     * <p>
+     * 此方法只创建目录并返回 File 对象，不创建文件本身。
+     * Node 负责向该路径写入内容，完成后通过 VfsSaveCommand.fromSandbox() 交由引擎搬运。
+     *
+     * @param fileName 文件名（如 "output.epub"）
+     * @return 沙盒中的 File 对象
+     */
+    File createSandboxFile(String fileName);
 
     // ── 临时数据总线（仅放入库的计算废料）──
 

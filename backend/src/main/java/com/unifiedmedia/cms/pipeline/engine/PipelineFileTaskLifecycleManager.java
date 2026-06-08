@@ -4,6 +4,7 @@ import com.unifiedmedia.cms.entity.PipelineJob;
 import com.unifiedmedia.cms.entity.PipelineTask;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
+import com.unifiedmedia.cms.pipeline.executor.VfsSaveExecutor;
 import com.unifiedmedia.cms.pipeline.mapper.AssetDraftMapper;
 import com.unifiedmedia.cms.pipeline.mapper.MediaDetailDraftMapper;
 import com.unifiedmedia.cms.pipeline.orchestrator.PipelineOrchestrator;
@@ -33,6 +34,7 @@ public class PipelineFileTaskLifecycleManager {
     private final PipelineTaskContextFactory contextFactory;
     private final PipelineTaskLogManager logManager;
     private final PipelineOrchestrator orchestrator;
+    private final VfsSaveExecutor vfsSaveExecutor;
     private final PipelineGraphParser graphParser;
     private final NodeRegistry nodeRegistry;
     private final PipelineTaskRepository taskRepository;
@@ -54,11 +56,17 @@ public class PipelineFileTaskLifecycleManager {
             List<PipelineNode> plan = buildExecutionPlan(graphNodes, sortedNodeIds, nodeMap);
             List<NodeExecutionResult> results = orchestrator.run(plan, graphNodes, sortedNodeIds, nodeMap, ctx);
 
+            // 执行落盘指令（如果有）
+            vfsSaveExecutor.executeAll(ctx);
+
             logManager.saveNodeResults(jobId, ctx, results);
             logManager.saveFinalStatus(jobId, ctx);
         } catch (Exception e) {
             log.error("[LifecycleManager] PipelineTask failed for file: {}", file.getFileName(), e);
             if (ctx != null) logManager.saveFailLog(ctx.getTaskId(), e.getMessage());
+        } finally {
+            // 清理沙盒
+            if (ctx != null) cleanSandbox(ctx);
         }
     }
 
@@ -136,6 +144,9 @@ public class PipelineFileTaskLifecycleManager {
             List<NodeExecutionResult> results = orchestrator.resume(
                     plan, parsed.nodes(), parsed.sorted(), nodeMap, ctx, lastCompletedNode);
 
+            // 执行落盘指令（如果有）
+            vfsSaveExecutor.executeAll(ctx);
+
             logManager.saveNodeResults(jobId, ctx, results);
             logManager.saveFinalStatus(jobId, ctx);
 
@@ -143,6 +154,8 @@ public class PipelineFileTaskLifecycleManager {
         } catch (Exception e) {
             log.error("[LifecycleManager] PipelineTask {} resume failed", taskId, e);
             logManager.saveFailLog(taskId, e.getMessage());
+        } finally {
+            cleanSandbox(ctx);
         }
     }
 
@@ -172,5 +185,29 @@ public class PipelineFileTaskLifecycleManager {
     private String findNodeName(List<Map<String, Object>> nodes, String id) {
         return nodes.stream().filter(n -> id.equals(n.get("id")))
                 .map(n -> (String) n.get("name")).findFirst().orElse(id);
+    }
+
+    /**
+     * 清理沙盒目录 — Task 级别清理。
+     * 路径格式：/tmp/unified-media-cms/sandbox/{jobId}/{taskId}/
+     */
+    private void cleanSandbox(PipelineTaskContext ctx) {
+        if (ctx.getJobId() == null || ctx.getTaskId() == null) return;
+        try {
+            java.nio.file.Path sandboxDir = java.nio.file.Path.of(
+                    "/tmp/unified-media-cms/sandbox",
+                    ctx.getJobId().toString(),
+                    ctx.getTaskId().toString());
+            if (java.nio.file.Files.exists(sandboxDir)) {
+                java.nio.file.Files.walk(sandboxDir)
+                        .sorted(java.util.Comparator.reverseOrder())
+                        .forEach(p -> {
+                            try { java.nio.file.Files.delete(p); } catch (Exception ignored) {}
+                        });
+                log.info("[LifecycleManager] Sandbox cleaned: {}", sandboxDir);
+            }
+        } catch (Exception e) {
+            log.warn("[LifecycleManager] Failed to clean sandbox for task {}", ctx.getTaskId(), e);
+        }
     }
 }

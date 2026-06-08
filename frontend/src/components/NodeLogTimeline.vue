@@ -39,6 +39,7 @@ const statusCfg: Record<string, { label: string; color: string }> = {
   SUCCESS:  { label: '成功', color: '#3dd68c' },
   FAILED:   { label: '失败', color: '#f06580' },
   SKIPPED:  { label: '跳过', color: '#8e92a8' },
+  PENDING_ARBITRATION: { label: '待裁决', color: '#f0a840' },
 }
 function st(s: string) { return statusCfg[s] || { label: s, color: '#8e92a8' } }
 

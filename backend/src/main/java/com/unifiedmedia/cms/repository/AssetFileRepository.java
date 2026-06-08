@@ -8,6 +8,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface AssetFileRepository extends JpaRepository<AssetFile, UUID> {
@@ -52,4 +53,9 @@ public interface AssetFileRepository extends JpaRepository<AssetFile, UUID> {
     @Query("SELECT a.mediaType AS mediaType, COUNT(f) AS cnt, COALESCE(SUM(f.fileSize), 0) AS totalSize " +
             "FROM AssetFile f, Asset a WHERE f.assetId = a.id AND f.storageNodeId = :nodeId GROUP BY a.mediaType")
     List<Object[]> countByStorageNodeIdGroupByMediaType(@Param("nodeId") UUID nodeId);
+
+    /**
+     * 按远程路径和存储节点查找主文件 — 用于重复检测（同文件重跑时复用已有记录）。
+     */
+    Optional<AssetFile> findByRemotePathAndStorageNodeId(String remotePath, UUID storageNodeId);
 }

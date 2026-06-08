@@ -3,6 +3,9 @@ package com.unifiedmedia.cms.pipeline.core;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -11,17 +14,22 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>
  * <b>职责：</b>
  * <ul>
- *   <li>系统元数据：taskId / assetId</li>
+ *   <li>系统元数据：taskId / assetId / jobId</li>
  *   <li>草稿持有：{@link AssetDraft} / {@link MediaDetailDraft}</li>
+ *   <li>指令收集：{@link PipelineCommand} 内存列表</li>
+ *   <li>沙盒文件管理：基于 jobId/taskId 的临时目录</li>
  *   <li>临时数据总线：仅用于不入库的计算废料</li>
  *   <li>日志与错误收集</li>
  * </ul>
  */
 public class PipelineTaskContext implements TaskContext {
 
+    private static final String SANDBOX_ROOT = "/tmp/unified-media-cms/sandbox";
+
     // ── 1. 系统元数据 ──
     @Getter @Setter private UUID taskId;
     @Getter @Setter private UUID assetId;
+    @Getter @Setter private UUID jobId;
 
     // ── 2. 目标文件（流水线一等公民）──
     @Getter @Setter private VfsFile targetFile;
@@ -30,11 +38,14 @@ public class PipelineTaskContext implements TaskContext {
     @Getter @Setter private AssetDraft assetDraft;
     @Getter @Setter private MediaDetailDraft detailDraft;
 
-    // ── 4. 错误与日志 ──
+    // ── 4. 指令收集（纯内存，不入库）──
+    private final List<PipelineCommand> commands = new ArrayList<>();
+
+    // ── 5. 错误与日志 ──
     @Getter private final List<String> errors = new ArrayList<>();
     private final List<String> logs = new ArrayList<>();
 
-    // ── 4. 临时数据总线（仅用于不入库的中间计算结果）──
+    // ── 6. 临时数据总线（仅用于不入库的中间计算结果）──
     private final Map<String, Object> data = new ConcurrentHashMap<>();
 
     // ── 构造器 ──
@@ -45,6 +56,41 @@ public class PipelineTaskContext implements TaskContext {
         this.taskId = taskId;
         this.assetId = assetId;
         this.assetDraft = new AssetDraft();
+    }
+
+    public PipelineTaskContext(UUID taskId, UUID assetId, UUID jobId) {
+        this.taskId = taskId;
+        this.assetId = assetId;
+        this.jobId = jobId;
+        this.assetDraft = new AssetDraft();
+    }
+
+    // ── 指令收集 ──
+
+    @Override
+    public void addCommand(PipelineCommand cmd) {
+        if (cmd != null) commands.add(cmd);
+    }
+
+    @Override
+    public List<PipelineCommand> getCommands() {
+        return Collections.unmodifiableList(commands);
+    }
+
+    // ── 沙盒文件管理 ──
+
+    @Override
+    public File createSandboxFile(String fileName) {
+        if (taskId == null) throw new IllegalStateException("taskId is required for sandbox file creation");
+        // jobId 可选，没有时用 "default" 兜底
+        String jobIdStr = jobId != null ? jobId.toString() : "default";
+        Path sandboxDir = Path.of(SANDBOX_ROOT, jobIdStr, taskId.toString());
+        try {
+            Files.createDirectories(sandboxDir);
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to create sandbox directory: " + sandboxDir, e);
+        }
+        return sandboxDir.resolve(fileName).toFile();
     }
 
     // ── 数据总线 ──

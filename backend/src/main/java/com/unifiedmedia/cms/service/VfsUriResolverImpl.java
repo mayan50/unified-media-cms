@@ -1,6 +1,5 @@
 package com.unifiedmedia.cms.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import com.unifiedmedia.cms.pipeline.core.VfsUriResolver;
@@ -11,15 +10,14 @@ import org.springframework.stereotype.Component;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
 import java.util.UUID;
 
 /**
  * VFS URI 解析器实现。
- * 
+ *
  * VFS URI 格式: {providerType}://{nodeId}/{relativePath}
  * 示例: local://a1b2c3d4-e5f6-7890-abcd-ef1234567890/covers/cover.jpg
- * 
+ *
  * 职责：
  * 1. 解析 URI，提取 providerType、nodeId、relativePath
  * 2. 查库获取 StorageNode
@@ -32,7 +30,6 @@ import java.util.UUID;
 public class VfsUriResolverImpl implements VfsUriResolver {
 
     private final StorageNodeRepository storageNodeRepository;
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public VfsFile resolve(String vfsUri) {
@@ -107,25 +104,11 @@ public class VfsUriResolverImpl implements VfsUriResolver {
 
     /**
      * 解析存储节点的 basePath。
-     * 优先使用一级字段，fallback 到 connectionConfig JSON。
      */
     private String resolveBasePath(StorageNode node) {
-        // 优先使用一级字段
         if (node.getBasePath() != null && !node.getBasePath().isBlank()) {
             return node.getBasePath();
         }
-
-        // Fallback: 从 connectionConfig 解析
-        String config = node.getConnectionConfig();
-        if (config == null || config.isBlank()) return "/";
-
-        try {
-            Map<String, Object> cfg = objectMapper.readValue(config, Map.class);
-            Object bp = cfg.get("basePath");
-            return bp instanceof String s ? s : "/";
-        } catch (Exception e) {
-            log.warn("[VfsUriResolver] Failed to parse connectionConfig for node {}", node.getId(), e);
-            return "/";
-        }
+        return "/";
     }
 }

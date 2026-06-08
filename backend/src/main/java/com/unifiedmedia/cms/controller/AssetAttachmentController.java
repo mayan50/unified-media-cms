@@ -4,10 +4,12 @@ import com.unifiedmedia.cms.dto.AssetAttachmentDTO;
 import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.AssetAttachment;
 import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.AssetRole;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.repository.AssetAttachmentRepository;
 import com.unifiedmedia.cms.repository.AssetRepository;
+import com.unifiedmedia.cms.service.AssetAttachmentService;
 import com.unifiedmedia.cms.service.StorageRoutingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * 附属媒介管理 API。
@@ -40,6 +43,7 @@ public class AssetAttachmentController {
     private final AssetRepository assetRepository;
     private final StorageRoutingService routingService;
     private final StorageAdapterRegistry adapterRegistry;
+    private final AssetAttachmentService attachmentService;
 
     // ═══════════════════════════════════════
     //  查询
@@ -65,16 +69,18 @@ public class AssetAttachmentController {
      * 上传附件。
      * 自动通过 StorageRoutingService 决定存储节点和路径，无需前端指定。
      *
-     * @param assetId 资产 ID
-     * @param file    上传的文件
-     * @param role    附件角色（COVER, BACKDROP, SUBTITLE 等）
+     * @param assetId   资产 ID
+     * @param file      上传的文件
+     * @param role      附件角色（COVER, BACKDROP, SUBTITLE 等）
+     * @param language  语种标记（可选，如 zh-CN, en-US），仅字幕/音轨类附件使用
      */
     @PostMapping("/upload")
     @Transactional
     public AssetAttachmentDTO upload(
             @RequestParam("assetId") UUID assetId,
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "role", defaultValue = "COVER") String role) {
+            @RequestParam(value = "role", defaultValue = "COVER") String role,
+            @RequestParam(value = "language", required = false) String language) {
 
         if (file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件不能为空");
@@ -86,11 +92,15 @@ public class AssetAttachmentController {
 
         String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown";
 
+        // 生成标准化文件名：{role小写}-{6位随机hex}.{后缀}
+        String ext = getExtension(originalName);
+        String standardName = generateAttachmentFileName(role, ext);
+
         // 通过路由服务决定存储位置和路径
         String mediaCategory = asset.getMediaType() != null ? asset.getMediaType() : "BOOK";
         Map<String, Object> ctx = Map.of(
-                "material", Map.of("role", role, "fileName", originalName,
-                        "ext", getExtension(originalName)),
+                "material", Map.of("role", role, "fileName", standardName,
+                        "ext", ext != null ? ext : ""),
                 "asset", Map.of("id", asset.getId().toString(),
                         "title", asset.getTitle() != null ? asset.getTitle() : "",
                         "mediaType", mediaCategory)
@@ -127,19 +137,23 @@ public class AssetAttachmentController {
         boolean isFirst = attachmentRepository
                 .findByAssetIdAndAttachmentRole(assetId, role).isEmpty();
 
-        // 创建 DB 记录
+        // 创建 DB 记录（fileName 用标准化命名）
         AssetAttachment attachment = AssetAttachment.builder()
                 .asset(asset)
                 .storageNode(targetNode)
                 .attachmentRole(role)
-                .fileName(originalName)
+                .fileName(standardName)
                 .relativePath(relativePath)
                 .mimeType(file.getContentType())
                 .fileSize(file.getSize())
                 .isPrimary(isFirst)
+                .language(language)
                 .build();
 
         attachmentRepository.save(attachment);
+
+        // 同步封面等角色对应的 Asset 字段
+        attachmentService.syncRoleField(assetId, role);
 
         log.info("[Attachment] Uploaded: assetId={}, role={}, file={}, node={}, path={}",
                 assetId, role, originalName, targetNode.getName(), relativePath);
@@ -163,17 +177,103 @@ public class AssetAttachmentController {
 
         attachment.setIsPrimary(true);
         attachmentRepository.save(attachment);
+
+        // 同步封面等角色对应的 Asset 字段
+        attachmentService.syncRoleField(attachment.getAsset().getId(), attachment.getAttachmentRole());
+
         return toDTO(attachment);
     }
 
     @DeleteMapping("/{id}")
     @Transactional
     public void delete(@PathVariable UUID id) {
-        if (!attachmentRepository.existsById(id)) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found: " + id);
-        }
+        AssetAttachment attachment = attachmentRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Attachment not found: " + id));
+
+        UUID assetId = attachment.getAsset().getId();
+        String role = attachment.getAttachmentRole();
+
         attachmentRepository.deleteById(id);
+
+        // 同步封面等角色对应的 Asset 字段
+        attachmentService.syncRoleField(assetId, role);
+
         log.info("[Attachment] Deleted: {}", id);
+    }
+
+    // ═══════════════════════════════════════
+    //  更新附件属性
+    // ═══════════════════════════════════════
+
+    /**
+     * 更新附件属性（目前仅支持 language 字段）。
+     *
+     * @param id   附件 ID
+     * @param body 更新内容，如 {"language": "zh-CN"}
+     */
+    @PutMapping("/{id}")
+    @Transactional
+    public AssetAttachmentDTO update(@PathVariable UUID id, @RequestBody Map<String, String> body) {
+        AssetAttachment attachment = attachmentRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
+                        "Attachment not found: " + id));
+
+        if (body.containsKey("language")) {
+            attachment.setLanguage(body.get("language"));
+        }
+
+        attachmentRepository.save(attachment);
+
+        log.info("[Attachment] Updated: id={}, fields={}", id, body.keySet());
+        return toDTO(attachment);
+    }
+
+    // ═══════════════════════════════════════
+    //  角色元数据
+    // ═══════════════════════════════════════
+
+    /**
+     * 获取所有附件角色定义。
+     * 前端通过此接口获取角色的显示标签、所属 Tab、图标等，避免前端硬编码。
+     *
+     * @return 角色定义列表
+     */
+    @GetMapping("/roles")
+    public List<Map<String, String>> listRoles() {
+        return java.util.Arrays.stream(AssetRole.values())
+                .filter(role -> !role.isMainFile())  // 只返回附件角色，排除主体文件角色
+                .map(role -> Map.<String, String>of(
+                        "role", role.name(),
+                        "label", role.getLabel(),
+                        "tab", getTabForRole(role),
+                        "icon", getIconForRole(role)
+                ))
+                .toList();
+    }
+
+    private String getTabForRole(AssetRole role) {
+        return switch (role) {
+            case COVER, BACKDROP, LOGO, BANNER -> "artwork";
+            case SUBTITLE, LYRIC, AUDIO_TRACK, THEME_SONG -> "subtitle_audio";
+            case NFO_META, BOOKLET -> "docs_meta";
+            default -> "other";
+        };
+    }
+
+    private String getIconForRole(AssetRole role) {
+        return switch (role) {
+            case COVER -> "mdi-image";
+            case BACKDROP -> "mdi-image-filter-hdr";
+            case LOGO -> "mdi-shape";
+            case BANNER -> "mdi-panorama-wide-angle";
+            case SUBTITLE -> "mdi-subtitles";
+            case LYRIC -> "mdi-music-note";
+            case AUDIO_TRACK -> "mdi-headphones";
+            case THEME_SONG -> "mdi-music-circle";
+            case NFO_META -> "mdi-xml";
+            case BOOKLET -> "mdi-book-open-variant";
+            default -> "mdi-file";
+        };
     }
 
     // ═══════════════════════════════════════
@@ -182,9 +282,6 @@ public class AssetAttachmentController {
 
     private AssetAttachmentDTO toDTO(AssetAttachment entity) {
         String vfsUri = entity.getVfsUri();
-        String proxyUrl = vfsUri != null
-                ? "/api/vfs/proxy?uri=" + URLEncoder.encode(vfsUri, StandardCharsets.UTF_8)
-                : null;
 
         return AssetAttachmentDTO.builder()
                 .id(entity.getId())
@@ -197,8 +294,9 @@ public class AssetAttachmentController {
                 .mimeType(entity.getMimeType())
                 .fileSize(entity.getFileSize())
                 .sourceUrl(entity.getSourceUrl())
+                .language(entity.getLanguage())
                 .vfsUri(vfsUri)
-                .proxyUrl(proxyUrl)
+                .proxyUrl(vfsUri)  // VfsUriSerializer 会自动转为代理 URL
                 .build();
     }
 
@@ -207,15 +305,28 @@ public class AssetAttachmentController {
     // ═══════════════════════════════════════
 
     private String getExtension(String fileName) {
-        if (fileName == null) return "";
+        if (fileName == null) return null;
         int dot = fileName.lastIndexOf('.');
-        return dot >= 0 ? fileName.substring(dot + 1) : "";
+        return dot >= 0 ? fileName.substring(dot + 1) : null;
+    }
+
+    /**
+     * 生成图片附件标准化文件名：{role小写}-{6位随机hex}.{ext}
+     * 例如：cover-a3f7b2.png、backdrop-9e1d4f.jpg
+     */
+    private String generateAttachmentFileName(String role, String ext) {
+        String roleLower = role != null ? role.toLowerCase() : "file";
+        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase();
+        while (hex.length() < 6) hex = "0" + hex;
+        String base = roleLower + "-" + hex;
+        if (ext != null && !ext.isBlank()) {
+            return base + "." + ext.toLowerCase();
+        }
+        return base;
     }
 
     private String resolveBasePath(StorageNode node) {
         if (node.getBasePath() != null && !node.getBasePath().isBlank()) return node.getBasePath();
-        Map<String, Object> config = node.getConfig();
-        if (config != null && config.get("basePath") instanceof String bp) return bp;
         return "/";
     }
 }

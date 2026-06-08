@@ -50,6 +50,10 @@ public class PipelineJob {
     @Column(name = "output_path")
     private String outputPathText;
 
+    @Column(name = "source_file_action", length = 20)
+    @Builder.Default
+    private String sourceFileAction = "NONE";
+
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
 

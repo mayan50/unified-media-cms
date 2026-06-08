@@ -1,9 +1,8 @@
 package com.unifiedmedia.cms.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
 
 import java.util.UUID;
 
@@ -36,7 +35,9 @@ public class StorageRouting {
 
     /**
      * 目标存储节点。
+     * @JsonIgnore 避免序列化 Hibernate 代理，通过 Controller DTO 暴露节点信息。
      */
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "primary_node_id", nullable = false, foreignKey = @ForeignKey(name = "fk_routing_storage_node"))
     private StorageNode primaryNode;

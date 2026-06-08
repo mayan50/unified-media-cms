@@ -1,5 +1,7 @@
 package com.unifiedmedia.cms.controller;
 
+import com.unifiedmedia.cms.dto.StorageRoutingDTO;
+import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.entity.StorageRouting;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
 import com.unifiedmedia.cms.repository.StorageRoutingRepository;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -28,40 +31,46 @@ public class StorageRoutingController {
     private final StorageRoutingService routingService;
 
     @GetMapping
-    public List<StorageRouting> list() {
-        return routingRepository.findAll();
+    public List<StorageRoutingDTO> list() {
+        return routingRepository.findAll().stream()
+                .map(StorageRoutingDTO::fromEntity)
+                .toList();
     }
 
     @GetMapping("/{id}")
-    public StorageRouting get(@PathVariable UUID id) {
-        return routingRepository.findById(id)
+    public StorageRoutingDTO get(@PathVariable UUID id) {
+        StorageRouting routing = routingRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "路由规则不存在: " + id));
+        return StorageRoutingDTO.fromEntity(routing);
     }
 
     @PostMapping
     @Transactional
-    public StorageRouting create(@RequestBody StorageRouting routing) {
+    public StorageRoutingDTO create(@RequestBody Map<String, Object> body) {
+        StorageRouting routing = new StorageRouting();
+        applyBody(routing, body);
         validate(routing);
-        routing.setId(null);
         StorageRouting saved = routingRepository.save(routing);
         routingService.refreshCache();
         log.info("[StorageRouting] Created: {}", saved.getId());
-        return saved;
+        return StorageRoutingDTO.fromEntity(saved);
     }
 
     @PutMapping("/{id}")
     @Transactional
-    public StorageRouting update(@PathVariable UUID id, @RequestBody StorageRouting routing) {
+    public StorageRoutingDTO update(@PathVariable UUID id, @RequestBody Map<String, Object> body) {
         routingRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "路由规则不存在: " + id));
-        validate(routing);
+        StorageRouting routing = new StorageRouting();
         routing.setId(id);
+        applyBody(routing, body);
+        validate(routing);
         StorageRouting saved = routingRepository.save(routing);
         routingService.refreshCache();
         log.info("[StorageRouting] Updated: {}", id);
-        return saved;
+        return StorageRoutingDTO.fromEntity(saved);
     }
 
     @DeleteMapping("/{id}")
@@ -73,6 +82,32 @@ public class StorageRoutingController {
         routingRepository.deleteById(id);
         routingService.refreshCache();
         log.info("[StorageRouting] Deleted: {}", id);
+    }
+
+    /**
+     * 从请求 body 中提取字段，手动映射到 StorageRouting 实体。
+     * 支持 primaryNodeId（UUID 字符串）或 primaryNode.id 两种前端传值方式。
+     */
+    @SuppressWarnings("unchecked")
+    private void applyBody(StorageRouting routing, Map<String, Object> body) {
+        routing.setMediaCategory((String) body.get("mediaCategory"));
+        routing.setAttachmentRole((String) body.get("attachmentRole"));
+        routing.setPathTemplate((String) body.get("pathTemplate"));
+        routing.setPriority(body.get("priority") instanceof Number n ? n.intValue() : 0);
+
+        // 解析 primaryNodeId — 前端传 primaryNodeId 或 primaryNode.id
+        UUID nodeId = null;
+        Object primaryNodeId = body.get("primaryNodeId");
+        if (primaryNodeId instanceof String s) {
+            nodeId = UUID.fromString(s);
+        } else if (body.get("primaryNode") instanceof Map<?, ?> nodeMap) {
+            Object nid = nodeMap.get("id");
+            if (nid instanceof String s) nodeId = UUID.fromString(s);
+        }
+        if (nodeId != null) {
+            StorageNode nodeRef = storageNodeRepository.getReferenceById(nodeId);
+            routing.setPrimaryNode(nodeRef);
+        }
     }
 
     private void validate(StorageRouting routing) {

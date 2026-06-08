@@ -1,5 +1,7 @@
 package com.unifiedmedia.cms.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.unifiedmedia.cms.config.VfsUriSerializer;
 import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.BookDetail;
 import com.unifiedmedia.cms.entity.MediaReview;
@@ -26,6 +28,8 @@ public class AssetDetailResponse {
     private List<MediaTrack> mediaTracks;
     private List<MediaReview> mediaReviews;
     private List<AssetAttachmentDTO> attachments;
+
+    @JsonSerialize(using = VfsUriSerializer.class)
     private String coverProxyUrl;
 
     @Data @NoArgsConstructor @AllArgsConstructor

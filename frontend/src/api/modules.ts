@@ -24,6 +24,7 @@ export const getAssetRecommendations = (id: string, limit = 10) => api.get(`/ass
 export const updateAsset = (id: string, data: any) => api.put(`/assets/${id}`, data)
 export const updateAssetFull = (id: string, data: any) => api.put(`/assets/${id}/full`, data)
 export const deleteAsset = (id: string) => api.delete(`/assets/${id}`)
+export const batchDeleteAssets = (ids: string[]) => api.post('/assets/batch-delete', { ids })
 
 // === Jobs ===
 export const getJobs = (params?: any) => api.get('/pipeline/jobs', { params })
@@ -85,23 +86,20 @@ export const deleteStorageRouting = (id: string) => api.delete(`/storage-routing
 // === Attachments ===
 export const getAttachments = (assetId: string) => api.get(`/attachments/asset/${assetId}`)
 export const getAttachmentsByRole = (assetId: string, role: string) => api.get(`/attachments/asset/${assetId}/role/${role}`)
-export const uploadAttachment = (assetId: string, file: File, role: string = 'COVER') => {
+export const uploadAttachment = (assetId: string, file: File, role: string = 'COVER', language?: string) => {
   const formData = new FormData()
   formData.append('assetId', assetId)
   formData.append('file', file)
   formData.append('role', role)
+  if (language) formData.append('language', language)
   return api.post('/attachments/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })
 }
 export const setAttachmentPrimary = (id: string) => api.post(`/attachments/${id}/set-primary`)
 export const deleteAttachment = (id: string) => api.delete(`/attachments/${id}`)
-
-// === VFS Proxy URL builder ===
-export function buildVfsProxyUrl(vfsUri: string | null | undefined): string | null {
-  if (!vfsUri) return null
-  return `/api/vfs/proxy?uri=${encodeURIComponent(vfsUri)}`
-}
+export const updateAttachment = (id: string, data: Record<string, string>) => api.put(`/attachments/${id}`, data)
+export const getAttachmentRoles = () => api.get('/attachments/roles')
 
 // === SysOps Jobs ===
 export const getOpsJobs = () => api.get('/ops/jobs')

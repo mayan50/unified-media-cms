@@ -274,7 +274,7 @@ onMounted(async () => { await loadData(); connectWs() })
 </template>
 
 <style scoped>
-.jd-page { height: 100%; overflow: auto; padding: 16px 24px 24px; background: #1a1b1e; }
+.jd-page { height: 100%; overflow: auto; padding: 16px 24px 24px; background: rgb(var(--v-theme-background)); }
 .jd-top { display: flex; align-items: center; margin-bottom: 16px; }
 
 .jd-body { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }

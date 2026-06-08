@@ -78,14 +78,22 @@ public class AssetAttachment {
     private String sourceUrl;
 
     /**
+     * 附件语种标记（如 zh-CN, en-US），与 languages 表的 code 对应。
+     * 仅字幕、音轨类附件使用，其他角色为 null。
+     */
+    @Column(name = "language", length = 16)
+    private String language;
+
+    /**
      * 运行时生成 VFS URI，不持久化。
      * 格式: {providerType}://{nodeId}/{relativePath}
+     * providerType 统一转小写（如 LOCAL → local），保证协议名一致性。
      */
     @Transient
     public String getVfsUri() {
         if (storageNode == null || relativePath == null) return null;
         String providerType = storageNode.getProviderType();
         String nodeId = storageNode.getId().toString();
-        return providerType + "://" + nodeId + "/" + relativePath;
+        return providerType.toLowerCase() + "://" + nodeId + "/" + relativePath;
     }
 }

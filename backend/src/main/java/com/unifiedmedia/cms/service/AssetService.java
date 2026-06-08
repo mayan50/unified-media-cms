@@ -103,15 +103,13 @@ public class AssetService {
                     .map(Tag::getName).collect(Collectors.toList());
             if (!tagNames.isEmpty()) builder.tagNames(tagNames);
 
-            // 封面代理 URL：优先用 primary COVER attachment
+            // 封面代理 URL：优先用 primary COVER attachment 的 VFS URI
+            // 序列化时由 VfsUriSerializer 自动转为 HTTP 代理 URL
             List<AssetAttachment> atts = assetAttachmentRepository.findByAssetId(assetId);
             String coverProxyUrl = atts.stream()
-                    .filter(a -> "COVER".equals(a.getAttachmentRole()) && Boolean.TRUE.equals(a.getIsPrimary()))
-                    .findFirst()
-                    .map(att -> {
-                        String vfsUri = att.getVfsUri();
-                        return vfsUri != null ? "/api/vfs/proxy?uri=" + java.net.URLEncoder.encode(vfsUri, java.nio.charset.StandardCharsets.UTF_8) : null;
-                    })
+                    .filter(a -> "COVER".equals(a.getAttachmentRole()))
+                    .findFirst()  // 取第一个 COVER 附件（优先 primary，由 syncCoverUrl 保证）
+                    .map(AssetAttachment::getVfsUri)
                     .orElse(null);
             if (coverProxyUrl != null) builder.coverProxyUrl(coverProxyUrl);
 
@@ -171,9 +169,6 @@ public class AssetService {
         List<AssetAttachment> attachments = assetAttachmentRepository.findByAssetId(id);
         List<AssetAttachmentDTO> attachmentDTOs = attachments.stream().map(att -> {
             String vfsUri = att.getVfsUri();
-            String proxyUrl = vfsUri != null
-                    ? "/api/vfs/proxy?uri=" + java.net.URLEncoder.encode(vfsUri, java.nio.charset.StandardCharsets.UTF_8)
-                    : null;
             return AssetAttachmentDTO.builder()
                     .id(att.getId())
                     .assetId(att.getAsset() != null ? att.getAsset().getId() : null)
@@ -186,18 +181,16 @@ public class AssetService {
                     .fileSize(att.getFileSize())
                     .sourceUrl(att.getSourceUrl())
                     .vfsUri(vfsUri)
-                    .proxyUrl(proxyUrl)
+                    .proxyUrl(vfsUri)  // VfsUriSerializer 自动转 VFS URI 为代理 URL
                     .build();
         }).collect(Collectors.toList());
 
-        // 封面代理 URL：优先用 primary COVER attachment，fallback 到 asset.coverUrl
+        // 封面代理 URL：优先用 primary COVER attachment 的 VFS URI
+        // 序列化时由 VfsUriSerializer 自动转为 HTTP 代理 URL
         String coverProxyUrl = attachments.stream()
-                .filter(a -> "COVER".equals(a.getAttachmentRole()) && Boolean.TRUE.equals(a.getIsPrimary()))
-                .findFirst()
-                .map(att -> {
-                    String vfsUri = att.getVfsUri();
-                    return vfsUri != null ? "/api/vfs/proxy?uri=" + java.net.URLEncoder.encode(vfsUri, java.nio.charset.StandardCharsets.UTF_8) : null;
-                })
+                .filter(a -> "COVER".equals(a.getAttachmentRole()))
+                .findFirst()  // 取第一个 COVER 附件（优先 primary，由 syncCoverUrl 保证）
+                .map(AssetAttachment::getVfsUri)
                 .orElse(null);
 
         AssetDetailResponse response = new AssetDetailResponse();
@@ -228,12 +221,41 @@ public class AssetService {
 
     @Transactional
     public void deleteAsset(UUID id) {
+        Asset asset = assetRepository.findById(id).orElse(null);
+        if (asset == null) return;
+
+        // 清空多对多关联（asset_tags, asset_categories）
+        asset.getTags().clear();
+        asset.getCategories().clear();
+
         assetCreatorRepository.deleteByAssetId(id);
         bookDetailRepository.findByAssetId(id).ifPresent(bookDetailRepository::delete);
         externalIdRepository.deleteByAssetId(id);
         assetFileRepository.deleteByAssetId(id);
+        // 删除附件（epub、封面等产出物，源文件不动）
+        assetAttachmentRepository.findByAssetId(id).forEach(att ->
+                assetAttachmentRepository.deleteById(att.getId()));
         assetRepository.deleteById(id);
         log.info("[AssetService] Deleted asset {} and related data", id);
+    }
+
+    /**
+     * 批量删除资产。
+     * 删除关联的产出文件（epub、封面等附件），但源文件（txt）不动。
+     */
+    @Transactional
+    public int batchDeleteAssets(List<UUID> ids) {
+        int deleted = 0;
+        for (UUID id : ids) {
+            try {
+                deleteAsset(id);
+                deleted++;
+            } catch (Exception e) {
+                log.warn("[AssetService] Failed to delete asset {}: {}", id, e.getMessage());
+            }
+        }
+        log.info("[AssetService] Batch delete: requested={}, deleted={}", ids.size(), deleted);
+        return deleted;
     }
 
     @Transactional

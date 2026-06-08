@@ -43,7 +43,7 @@ public class StorageRoutingInitializer {
                     .name("本地存储")
                     .providerType("LOCAL")
                     .basePath(basePath)
-                    .connectionConfig("{\"basePath\":\"" + basePath.replace("\"", "\\\"") + "\"}")
+                    .connectionConfig("{}")
                     .isReadonly(false)
                     .build();
             storageNodeRepository.save(defaultNode);

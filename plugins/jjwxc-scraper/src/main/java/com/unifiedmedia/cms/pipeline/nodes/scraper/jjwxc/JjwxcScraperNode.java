@@ -15,6 +15,7 @@ import org.pf4j.Extension;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
 @Extension
@@ -86,7 +87,7 @@ public class JjwxcScraperNode extends BaseProcessingNode implements EntityDataOp
         }
 
         throw new ArbitrationRequiredException(getNodeName(),
-                "Found " + candidates.size() + " candidates for: " + title,
+                "找到 " + candidates.size() + " 个候选结果: " + title,
                 Map.of("aiSuggestion", Map.of("title", title,
                                 "author", author != null ? author : ""),
                         "candidates", candidates));
@@ -108,6 +109,15 @@ public class JjwxcScraperNode extends BaseProcessingNode implements EntityDataOp
         }
         if (candidate.coverUrl() != null && (draft.getCoverUrl() == null || draft.getCoverUrl().isBlank())) {
             draft.setCoverUrl(candidate.coverUrl());
+            // 产出封面落盘指令，由引擎统一下载落盘
+            // 图片命名统一用 cover-{随机hex} 格式，后缀由 HttpTransferStrategy 下载后 Tika 推断
+            context.addCommand(VfsSaveCommand.fromUri(
+                    candidate.coverUrl(),
+                    MediaCategory.BOOK,
+                    AssetRole.COVER,
+                    TargetEntityType.ASSET_ATTACHMENT,
+                    generateCoverFileName()
+            ));
         }
         // 一句话简介 → tagline
         if (detail.getOneLineSummary() != null && (draft.getTagline() == null || draft.getTagline().isBlank())) {
@@ -212,5 +222,15 @@ public class JjwxcScraperNode extends BaseProcessingNode implements EntityDataOp
     private String cleanQuery(String query) {
         if (query == null) return "";
         return query.replaceAll("[《》\\[\\]()（）]", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * 生成封面标准化文件名：cover-{6位随机hex}
+     * 后缀由 HttpTransferStrategy 下载后通过 Tika 推断填入 relativePath。
+     */
+    private String generateCoverFileName() {
+        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase();
+        while (hex.length() < 6) hex = "0" + hex;
+        return "cover-" + hex;
     }
 }

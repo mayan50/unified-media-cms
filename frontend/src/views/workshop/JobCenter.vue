@@ -37,7 +37,16 @@ const newTaskForm = ref({
   name: '', templateId: '' as string | undefined,
   inputPath: { storage_node_id: '', path: '' } as StoragePathValue,
   outputPath: { storage_node_id: '', path: '' } as StoragePathValue,
+  sourceFileAction: 'NONE' as string,
 })
+
+const sourceFileActionOptions = [
+  { title: '不操作（保持原目录）', value: 'NONE', desc: '源文件保留在原目录，数据库记录指向原始路径' },
+  { title: '复制', value: 'COPY', desc: '复制源文件到目标存储路径，原目录文件保留' },
+  { title: '移动', value: 'MOVE', desc: '移动源文件到目标存储路径，原目录文件消失' },
+  { title: '硬链接', value: 'HARDLINK', desc: '在目标路径创建硬链接，零额外空间，仅限同文件系统' },
+  { title: '软链接', value: 'SYMLINK', desc: '在目标路径创建软链接，零额外空间，跨文件系统可用' },
+]
 
 const STATUS_CFG: Record<string, { label: string; color: string; bg: string }> = {
   PENDING: { label: '待执行', color: '#8e92a8', bg: 'rgba(142,146,168,0.12)' },
@@ -97,9 +106,9 @@ async function submitNewTask() {
   if (needs.needsOutput && !newTaskForm.value.outputPath.path) { toast.warning('需要输出路径'); return }
   try {
     const fp = newTaskForm.value
-    await createJob({ name: fp.name || undefined, templateId: fp.templateId || undefined, inputPath: fp.inputPath.path ? fp.inputPath : undefined, outputPath: fp.outputPath.path ? fp.outputPath : undefined })
+    await createJob({ name: fp.name || undefined, templateId: fp.templateId || undefined, inputPath: fp.inputPath.path ? fp.inputPath : undefined, outputPath: fp.outputPath.path ? fp.outputPath : undefined, sourceFileAction: fp.sourceFileAction || 'NONE' })
     newTaskDialogVisible.value = false; toast.success('作业已创建')
-    newTaskForm.value = { name: '', templateId: undefined, inputPath: { storage_node_id: '', path: '' }, outputPath: { storage_node_id: '', path: '' } }
+    newTaskForm.value = { name: '', templateId: undefined, inputPath: { storage_node_id: '', path: '' }, outputPath: { storage_node_id: '', path: '' }, sourceFileAction: 'NONE' }
     fetchJobs()
   } catch { toast.error('创建失败') }
 }
@@ -216,6 +225,10 @@ const tableHeaders = [
           <v-select v-model="newTaskForm.templateId" :items="templateOptions.map(t => ({ title: t.name, value: t.id }))" label="流水线模板" placeholder="选择模板" clearable />
           <StoragePathSelector v-model="newTaskForm.inputPath" :label="templateNeeds.needsInput ? '输入路径 *' : '输入路径'" selectable-type="both" />
           <StoragePathSelector v-model="newTaskForm.outputPath" :label="templateNeeds.needsOutput ? '输出路径 *' : '输出路径'" selectable-type="directory" />
+          <v-select v-model="newTaskForm.sourceFileAction" :items="sourceFileActionOptions" item-title="title" item-value="value" label="源文件处理方式" />
+          <div v-if="sourceFileActionOptions.find(o => o.value === newTaskForm.sourceFileAction)" class="text-caption text-medium-emphasis ml-1" style="margin-top: -8px">
+            {{ sourceFileActionOptions.find(o => o.value === newTaskForm.sourceFileAction)!.desc }}
+          </div>
         </v-card-text>
         <v-card-actions><v-spacer /><v-btn variant="text" @click="newTaskDialogVisible = false">取消</v-btn><v-btn color="primary" @click="submitNewTask">创建作业</v-btn></v-card-actions>
       </v-card>

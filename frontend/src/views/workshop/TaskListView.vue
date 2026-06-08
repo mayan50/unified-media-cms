@@ -45,6 +45,7 @@ const completionStatusLabel: Record<string, string> = {
 }
 
 function getCoverUrl(t: any) {
+  if (t.assetSummary?.coverProxyUrl) return t.assetSummary.coverProxyUrl
   if (t.assetSummary?.coverUrl) return t.assetSummary.coverUrl
   const title = t.assetSummary?.title || t.filePath?.split('/').pop() || '?'
   const colors = ['#7c5cfc', '#e94560', '#3dd68c', '#f0a840', '#5b8def']

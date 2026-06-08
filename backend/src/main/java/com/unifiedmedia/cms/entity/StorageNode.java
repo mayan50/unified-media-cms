@@ -42,7 +42,7 @@ public class StorageNode {
     private String connectionConfig;
 
     /**
-     * 存储根路径（从 config JSONB 提升为一级字段，遵循 3NF）。
+     * 存储根路径（一级字段）。
      * 本地存储示例："/"，"/data/media"
      * 远端存储可留空，由 connectionConfig 中的 endpoint/bucket 等字段决定。
      */
@@ -77,7 +77,7 @@ public class StorageNode {
 
     /**
      * 解析 connectionConfig JSON 为 Map。
-     * 便捷方法，供需要读取配置项的代码使用（如 basePath 迁移）。
+     * 便捷方法，供需要读取配置项的代码使用。
      */
     @JsonIgnore
     @SuppressWarnings("unchecked")

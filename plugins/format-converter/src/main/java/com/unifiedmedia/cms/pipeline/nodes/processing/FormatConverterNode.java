@@ -8,8 +8,10 @@ import com.unifiedmedia.cms.pipeline.payload.*;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.zip.CRC32;
@@ -60,11 +62,28 @@ public class FormatConverterNode extends BaseProcessingNode {
 
         context.addLog("ok", "读取源文本: " + txtContent.length() + " 字符");
         byte[] epubBytes = createEpub(title, author, txtContent, chapters);
-        context.setPipelineData(PipelineKeys.CONVERTED_EPUB, epubBytes);
+
+        // 写入沙盒文件，产出 VfsSaveCommand（避免 byte[] 内存传递 OOM）
+        VfsFile targetFile = PipelineTaskContext.getTarget(context);
+        String epubFileName = (targetFile != null ? targetFile.getFileName() : "output")
+                .replaceAll("\\.(txt|TXT)$", ".epub");
+        if (!epubFileName.endsWith(".epub")) epubFileName = epubFileName + ".epub";
+
+        File sandboxFile = context.createSandboxFile(epubFileName);
+        Files.write(sandboxFile.toPath(), epubBytes);
+
+        context.addCommand(VfsSaveCommand.fromSandbox(
+                sandboxFile,
+                MediaCategory.BOOK,
+                AssetRole.EPUB_CONVERTED,
+                TargetEntityType.ASSET_FILE,
+                epubFileName
+        ));
+
         context.addLog("ok", "切分章节: " + chapters.size() + " 章");
-        context.addLog("ok", "生成 EPUB: " + epubBytes.length + " 字节");
+        context.addLog("ok", "生成 EPUB: " + epubBytes.length + " 字节 → " + sandboxFile.getAbsolutePath());
         context.addLog("ok", "TXT→EPUB 转换完成: 标题=" + title + ", 大小=" + (epubBytes.length / 1024) + "KB");
-        log.info("[FormatConverterNode] EPUB generated, size: {} bytes, chapters: {}", epubBytes.length, chapters.size());
+        log.info("[FormatConverterNode] EPUB generated to sandbox, size: {} bytes, chapters: {}", epubBytes.length, chapters.size());
     }
 
     private byte[] createEpub(String title, String author, String content, List<ChapterInfo> chapters) throws IOException {
