@@ -8,7 +8,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Locale;
 
 /**
  * 主文件数据库写库策略 — 写入 asset_files 表。
@@ -90,7 +92,7 @@ public class AssetFileDbHandler implements VfsDbHandler {
         // 从 originalFileName 扩展名推断
         if (cmd.originalFileName() != null && cmd.originalFileName().contains(".")) {
             String ext = cmd.originalFileName()
-                    .substring(cmd.originalFileName().lastIndexOf('.') + 1).toUpperCase();
+                    .substring(cmd.originalFileName().lastIndexOf('.') + 1).toUpperCase(Locale.ROOT);
             MediaFormat fmt = MediaFormat.fromExtension(ext);
             if (fmt != MediaFormat.UNKNOWN) return fmt.getExtension();
         }

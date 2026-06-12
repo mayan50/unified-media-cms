@@ -2,21 +2,20 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
-@Table(name = "pipeline_tasks")
+@Table(name = "pipeline_tasks", uniqueConstraints = {
+        @UniqueConstraint(name = "uk_task_job_filepath", columnNames = {"job_id", "file_path"})
+})
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class PipelineTask {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class PipelineTask extends BaseTimedEntity {
 
     @Column(name = "job_id", nullable = false)
     private UUID jobId;
@@ -35,29 +34,14 @@ public class PipelineTask {
     private String scrapeStatus;
 
     @Column(columnDefinition = "TEXT")
-        private String arbitrationData;
+    private String arbitrationData;
 
-    private Boolean manualOverride = false;  // PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
+    /** 是否手动覆盖刮削结果 */
+    private Boolean manualOverride = false;
 
     @Column(name = "last_completed_node", length = 100)
     private String lastCompletedNode;
 
     @Column(name = "error_message")
     private String errorMessage;
-
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-        if (updatedAt == null) updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    void preUpdate() { updatedAt = LocalDateTime.now(); }
 }

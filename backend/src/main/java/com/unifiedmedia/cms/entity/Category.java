@@ -2,34 +2,25 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
-import lombok.Builder;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
-
-import java.util.UUID;
+import lombok.experimental.SuperBuilder;
 
 @Data
+@EqualsAndHashCode(callSuper = true)
 @Entity
 @Table(name = "categories", uniqueConstraints = {
     @UniqueConstraint(columnNames = {"name", "media_type"})
 })
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Category {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class Category extends BaseEntity {
 
     @Column(nullable = false, length = 50)
     private String name;
 
     @Column(name = "media_type", length = 50)
     private String mediaType;
-
-    @PrePersist
-    protected void onCreate() {
-        if (id == null) id = UUID.randomUUID();
-    }
 }

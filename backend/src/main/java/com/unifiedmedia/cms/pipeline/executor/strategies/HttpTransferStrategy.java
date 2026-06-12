@@ -11,13 +11,21 @@ import org.apache.tika.mime.MimeTypes;
 import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
+import java.util.Locale;
 import java.net.URI;
+import java.util.Locale;
 import java.net.http.HttpClient;
+import java.util.Locale;
 import java.net.http.HttpRequest;
+import java.util.Locale;
 import java.net.http.HttpResponse;
+import java.util.Locale;
 import java.nio.file.Files;
+import java.util.Locale;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.time.Duration;
+import java.util.Locale;
 
 /**
  * HTTP 搬运策略 — 处理 http:// 和 https:// 协议。
@@ -120,10 +128,10 @@ public class HttpTransferStrategy implements VfsTransferStrategy {
             return relativePath + "." + detectedExt;
         }
 
-        String currentExt = relativePath.substring(dotIdx + 1).toLowerCase();
+        String currentExt = relativePath.substring(dotIdx + 1).toLowerCase(Locale.ROOT);
 
         // 当前后缀是已知图片格式且与推断一致 — 不替换
-        if (isImageExtension(currentExt) && currentExt.equals(detectedExt.toLowerCase())) {
+        if (isImageExtension(currentExt) && currentExt.equals(detectedExt.toLowerCase(Locale.ROOT))) {
             return relativePath;
         }
 

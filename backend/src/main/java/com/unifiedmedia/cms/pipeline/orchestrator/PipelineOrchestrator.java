@@ -4,6 +4,7 @@ import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.MediaDetail;
 import com.unifiedmedia.cms.entity.PipelineTask;
 import com.unifiedmedia.cms.pipeline.core.*;
+import com.unifiedmedia.cms.pipeline.core.NodeCategory;
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
 import com.unifiedmedia.cms.pipeline.payload.NodeExecutionResult;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
@@ -68,7 +69,7 @@ public class PipelineOrchestrator {
             if (!node.canExecute(context)) {
                 context.addLog("info", "节点 " + nodeLabel + " 不满足执行条件，跳过");
                 results.add(new NodeExecutionResult(
-                        nodeName, nodeLabel, "SKIPPED", 0L,
+                        nodeName, nodeLabel, PipelineTaskStatus.SKIPPED.name(), 0L,
                         List.copyOf(context.drainLogs()), "Precondition not met"));
                 continue;
             }
@@ -77,7 +78,7 @@ public class PipelineOrchestrator {
             if (isScraperNode(node) && context.getAssetDraft() != null && context.getAssetDraft().isManualOverride()) {
                 context.addLog("info", "手动数据优先，跳过刮削节点: " + nodeLabel);
                 results.add(new NodeExecutionResult(
-                        nodeName, nodeLabel, "SKIPPED", 0L,
+                        nodeName, nodeLabel, PipelineTaskStatus.SKIPPED.name(), 0L,
                         List.copyOf(context.drainLogs()), "Manual override",
                         ScrapeStatus.ARBITRATION_RESOLVED));
                 continue;
@@ -88,7 +89,7 @@ public class PipelineOrchestrator {
                 // Already hit a single result → skip remaining scrapers
                 if (hitSingleResult) {
                     results.add(new NodeExecutionResult(
-                            nodeName, nodeLabel, "SKIPPED", 0L,
+                            nodeName, nodeLabel, PipelineTaskStatus.SKIPPED.name(), 0L,
                             List.of(), "Already matched by previous scraper",
                             ScrapeStatus.SINGLE_RESULT));
                     continue;
@@ -116,7 +117,7 @@ public class PipelineOrchestrator {
                     }
 
                     results.add(new NodeExecutionResult(
-                            nodeName, nodeLabel, "SUCCESS",
+                            nodeName, nodeLabel, PipelineTaskStatus.SUCCESS.name(),
                             System.currentTimeMillis() - start,
                             List.copyOf(context.drainLogs()), null, scrapeStatus));
 
@@ -124,12 +125,9 @@ public class PipelineOrchestrator {
                     scrapeStatus = ScrapeStatus.MULTI_RESULT;
                     hasPendingArbitration = true;
                     results.add(new NodeExecutionResult(
-                            nodeName, nodeLabel, "PENDING_ARBITRATION",
+                            nodeName, nodeLabel, PipelineTaskStatus.PENDING_ARBITRATION.name(),
                             System.currentTimeMillis() - start,
                             List.copyOf(context.drainLogs()), e.getMessage(), scrapeStatus));
-
-                    // Cache arbitration candidates to Task entity for later retrieval
-                    cacheArbitrationCandidates(context.getTaskId(), e);
 
                     // Do NOT commit draft — data is incomplete, awaiting manual selection
                     // Don't break — continue to other scrapers to check if one hits exactly
@@ -137,9 +135,9 @@ public class PipelineOrchestrator {
                 } catch (Exception e) {
                     log.error("[PipelineOrchestrator] Scraper node {} failed: {}", nodeName, e.getMessage());
                     results.add(new NodeExecutionResult(
-                            nodeName, nodeLabel, "FAILED",
+                            nodeName, nodeLabel, PipelineTaskStatus.FAILED.name(),
                             System.currentTimeMillis() - start,
-                            List.copyOf(context.drainLogs()), e.getMessage(), scrapeStatus));
+                            List.copyOf(context.drainLogs()), e.getMessage(), ScrapeStatus.FAILED));
                     break;
                 }
 
@@ -166,14 +164,14 @@ public class PipelineOrchestrator {
                 }
 
                 results.add(new NodeExecutionResult(
-                        nodeName, nodeLabel, "SUCCESS",
+                        nodeName, nodeLabel, PipelineTaskStatus.SUCCESS.name(),
                         System.currentTimeMillis() - start,
                         List.copyOf(context.drainLogs()), null));
 
             } catch (Exception e) {
                 log.error("[PipelineOrchestrator] Node {} failed: {}", nodeName, e.getMessage());
                 results.add(new NodeExecutionResult(
-                        nodeName, nodeLabel, "FAILED",
+                        nodeName, nodeLabel, PipelineTaskStatus.FAILED.name(),
                         System.currentTimeMillis() - start,
                         List.copyOf(context.drainLogs()), e.getMessage()));
                 break;
@@ -248,25 +246,6 @@ public class PipelineOrchestrator {
         return false;
     }
 
-    /**
-     * Cache arbitration candidates from ArbitrationRequiredException to Task.arbitrationData.
-     */
-    private void cacheArbitrationCandidates(UUID taskId, ArbitrationRequiredException e) {
-        if (taskId == null) return;
-        try {
-            Object payload = e.getArbitrationPayload();
-            if (payload == null) return;
-            String json = objectMapper.writeValueAsString(payload);
-            taskRepository.findById(taskId).ifPresent(task -> {
-                task.setArbitrationData(json);
-                taskRepository.save(task);
-                log.info("[PipelineOrchestrator] Cached arbitration data for task {}", taskId);
-            });
-        } catch (Exception ex) {
-            log.warn("[PipelineOrchestrator] Failed to cache arbitration data for task {}", taskId, ex);
-        }
-    }
-
     private void commitDraft(PipelineTaskContext context) {
         txTemplate.executeWithoutResult(status -> {
             Asset managedAsset = assetRepository.findById(context.getAssetId())
@@ -298,8 +277,10 @@ public class PipelineOrchestrator {
 
     private boolean isScraperNode(PipelineNode node) {
         NodeDef def = node.getClass().getAnnotation(NodeDef.class);
-        if (def == null) return false;
-        return def.name().contains("Scraper");
+        if (def != null) return def.category() == NodeCategory.SCRAPER;
+        // 兜底：注解缺失时通过类名判断
+        String className = node.getClass().getName();
+        return className.contains("ScraperNode") || className.contains("Scraper");
     }
 
     private void injectNodeConfig(List<Map<String, Object>> graphNodes, List<String> sortedNodeIds,

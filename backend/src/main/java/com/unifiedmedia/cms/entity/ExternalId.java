@@ -2,8 +2,8 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
@@ -11,14 +11,11 @@ import java.util.UUID;
     @UniqueConstraint(columnNames = {"asset_id", "source"})
 })
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class ExternalId {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class ExternalId extends BaseEntity {
 
     @Column(name = "asset_id")
     private UUID assetId;
@@ -30,13 +27,4 @@ public class ExternalId {
     private String identifier;
 
     private String url;
-
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
 }

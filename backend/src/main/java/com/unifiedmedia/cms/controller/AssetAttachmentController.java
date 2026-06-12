@@ -13,22 +13,25 @@ import com.unifiedmedia.cms.service.AssetAttachmentService;
 import com.unifiedmedia.cms.service.StorageRoutingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.InputStream;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.Locale;
 
 /**
  * 附属媒介管理 API。
@@ -44,6 +47,8 @@ public class AssetAttachmentController {
     private final StorageRoutingService routingService;
     private final StorageAdapterRegistry adapterRegistry;
     private final AssetAttachmentService attachmentService;
+    private final MessageSource messageSource;
+    private final TransactionTemplate transactionTemplate;
 
     // ═══════════════════════════════════════
     //  查询
@@ -84,6 +89,14 @@ public class AssetAttachmentController {
 
         if (file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件不能为空");
+        }
+
+        // 校验 role 必须是 AssetRole 枚举值
+        try {
+            AssetRole.valueOf(role);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "无效的附件角色: '" + role + "'。有效值: " + java.util.Arrays.toString(AssetRole.values()));
         }
 
         Asset asset = assetRepository.findById(assetId)
@@ -138,6 +151,8 @@ public class AssetAttachmentController {
                 .findByAssetIdAndAttachmentRole(assetId, role).isEmpty();
 
         // 创建 DB 记录（fileName 用标准化命名）
+        // 第一个附件设为 primary，后续附件设为 false
+        // 并发竞态由 afterCommit 的 syncCoverUrl 修复
         AssetAttachment attachment = AssetAttachment.builder()
                 .asset(asset)
                 .storageNode(targetNode)
@@ -152,8 +167,20 @@ public class AssetAttachmentController {
 
         attachmentRepository.save(attachment);
 
-        // 同步封面等角色对应的 Asset 字段
-        attachmentService.syncRoleField(assetId, role);
+        // 事务提交后同步封面等角色字段，确保能看到所有并发事务的结果
+        UUID attachmentAssetId = assetId;
+        String attachmentRole = role;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    attachmentService.syncRoleField(attachmentAssetId, attachmentRole);
+                } catch (Exception e) {
+                    log.error("[Attachment] Post-commit sync failed for assetId={}, role={}: {}",
+                            attachmentAssetId, attachmentRole, e.getMessage());
+                }
+            }
+        });
 
         log.info("[Attachment] Uploaded: assetId={}, role={}, file={}, node={}, path={}",
                 assetId, role, originalName, targetNode.getName(), relativePath);
@@ -178,8 +205,19 @@ public class AssetAttachmentController {
         attachment.setIsPrimary(true);
         attachmentRepository.save(attachment);
 
-        // 同步封面等角色对应的 Asset 字段
-        attachmentService.syncRoleField(attachment.getAsset().getId(), attachment.getAttachmentRole());
+        // 事务提交后同步，确保能看到当前事务的结果
+        UUID assetId = attachment.getAsset().getId();
+        String role = attachment.getAttachmentRole();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    attachmentService.syncRoleField(assetId, role);
+                } catch (Exception e) {
+                    log.error("[Attachment] Post-commit sync failed after set-primary: {}", e.getMessage());
+                }
+            }
+        });
 
         return toDTO(attachment);
     }
@@ -193,12 +231,24 @@ public class AssetAttachmentController {
         UUID assetId = attachment.getAsset().getId();
         String role = attachment.getAttachmentRole();
 
+        // 删除物理文件
+        deletePhysicalFile(attachment);
+
         attachmentRepository.deleteById(id);
 
-        // 同步封面等角色对应的 Asset 字段
-        attachmentService.syncRoleField(assetId, role);
+        // 事务提交后同步，确保能看到当前事务的结果（删除后的附件列表）
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    attachmentService.syncRoleField(assetId, role);
+                } catch (Exception e) {
+                    log.error("[Attachment] Post-commit sync failed after delete: {}", e.getMessage());
+                }
+            }
+        });
 
-        log.info("[Attachment] Deleted: {}", id);
+        log.info("[Attachment] Deleted: {} (physical file removed)", id);
     }
 
     // ═══════════════════════════════════════
@@ -237,43 +287,63 @@ public class AssetAttachmentController {
      * 前端通过此接口获取角色的显示标签、所属 Tab、图标等，避免前端硬编码。
      *
      * @return 角色定义列表
+     * @deprecated 已迁移到 Dictionary API（GET /api/system/dictionaries 的 AssetRole），
+     *             通过 ext.tab / ext.icon / ext.isMainFile 获取相同信息。
+     *             保留此接口以兼容现有前端消费者，后续 Phase 2 迁移后删除。
      */
+    @Deprecated
     @GetMapping("/roles")
-    public List<Map<String, String>> listRoles() {
+    public List<Map<String, String>> listRoles(
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
+        Locale locale = resolveLocale(acceptLanguage);
         return java.util.Arrays.stream(AssetRole.values())
                 .filter(role -> !role.isMainFile())  // 只返回附件角色，排除主体文件角色
-                .map(role -> Map.<String, String>of(
-                        "role", role.name(),
-                        "label", role.getLabel(),
-                        "tab", getTabForRole(role),
-                        "icon", getIconForRole(role)
-                ))
+                .map(role -> {
+                    String key = "enum.AssetRole." + role.name();
+                    String label;
+                    try { label = messageSource.getMessage(key, null, locale); }
+                    catch (Exception e) { label = role.getLabel(); }
+                    Map<String, String> m = new LinkedHashMap<>();
+                    m.put("role", role.name());
+                    m.put("label", label);
+                    m.put("tab", getTabForRole(role));
+                    m.put("icon", getIconForRole(role));
+                    return m;
+                })
                 .toList();
     }
 
-    private String getTabForRole(AssetRole role) {
-        return switch (role) {
-            case COVER, BACKDROP, LOGO, BANNER -> "artwork";
-            case SUBTITLE, LYRIC, AUDIO_TRACK, THEME_SONG -> "subtitle_audio";
-            case NFO_META, BOOKLET -> "docs_meta";
-            default -> "other";
-        };
+    private Locale resolveLocale(String acceptLanguage) {
+        if (acceptLanguage == null || acceptLanguage.isBlank()) return Locale.SIMPLIFIED_CHINESE;
+        try {
+            String[] parts = acceptLanguage.split(",");
+            double bestQ = -1;
+            String bestLang = null;
+            for (String part : parts) {
+                String[] segs = part.trim().split(";");
+                String lang = segs[0].trim();
+                double q = 1.0;
+                for (int i = 1; i < segs.length; i++) {
+                    if (segs[i].trim().startsWith("q=")) {
+                        q = Double.parseDouble(segs[i].trim().substring(2));
+                    }
+                }
+                if (q > bestQ) { bestQ = q; bestLang = lang; }
+            }
+            return bestLang != null ? Locale.forLanguageTag(bestLang) : Locale.SIMPLIFIED_CHINESE;
+        } catch (Exception e) { return Locale.SIMPLIFIED_CHINESE; }
     }
 
+    @Deprecated
+    private String getTabForRole(AssetRole role) {
+        // 直接使用枚举的 tab 属性（已内置），避免 switch 漏掉新增枚举值
+        return role.getTab() != null ? role.getTab() : "other";
+    }
+
+    @Deprecated
     private String getIconForRole(AssetRole role) {
-        return switch (role) {
-            case COVER -> "mdi-image";
-            case BACKDROP -> "mdi-image-filter-hdr";
-            case LOGO -> "mdi-shape";
-            case BANNER -> "mdi-panorama-wide-angle";
-            case SUBTITLE -> "mdi-subtitles";
-            case LYRIC -> "mdi-music-note";
-            case AUDIO_TRACK -> "mdi-headphones";
-            case THEME_SONG -> "mdi-music-circle";
-            case NFO_META -> "mdi-xml";
-            case BOOKLET -> "mdi-book-open-variant";
-            default -> "mdi-file";
-        };
+        // 直接使用枚举的 icon 属性（已内置），避免 switch 漏掉新增枚举值
+        return role.getIcon() != null ? role.getIcon() : "mdi-file";
     }
 
     // ═══════════════════════════════════════
@@ -297,6 +367,7 @@ public class AssetAttachmentController {
                 .language(entity.getLanguage())
                 .vfsUri(vfsUri)
                 .proxyUrl(vfsUri)  // VfsUriSerializer 会自动转为代理 URL
+                .createdAt(entity.getCreatedAt())
                 .build();
     }
 
@@ -315,12 +386,12 @@ public class AssetAttachmentController {
      * 例如：cover-a3f7b2.png、backdrop-9e1d4f.jpg
      */
     private String generateAttachmentFileName(String role, String ext) {
-        String roleLower = role != null ? role.toLowerCase() : "file";
-        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase();
+        String roleLower = role != null ? role.toLowerCase(Locale.ROOT) : "file";
+        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase(Locale.ROOT);
         while (hex.length() < 6) hex = "0" + hex;
         String base = roleLower + "-" + hex;
         if (ext != null && !ext.isBlank()) {
-            return base + "." + ext.toLowerCase();
+            return base + "." + ext.toLowerCase(Locale.ROOT);
         }
         return base;
     }
@@ -328,5 +399,25 @@ public class AssetAttachmentController {
     private String resolveBasePath(StorageNode node) {
         if (node.getBasePath() != null && !node.getBasePath().isBlank()) return node.getBasePath();
         return "/";
+    }
+
+    /**
+     * 删除附件的物理文件。
+     * 根据 storageNode + relativePath 拼接绝对路径，尝试删除。
+     * 删除失败仅记录警告，不阻止数据库记录的删除。
+     */
+    private void deletePhysicalFile(AssetAttachment attachment) {
+        try {
+            StorageNode node = attachment.getStorageNode();
+            if (node == null || attachment.getRelativePath() == null) return;
+            String basePath = resolveBasePath(node);
+            java.nio.file.Path physicalFile = java.nio.file.Path.of(basePath, attachment.getRelativePath());
+            if (java.nio.file.Files.exists(physicalFile)) {
+                java.nio.file.Files.delete(physicalFile);
+                log.info("[Attachment] Deleted physical file: {}", physicalFile);
+            }
+        } catch (Exception e) {
+            log.warn("[Attachment] Failed to delete physical file for attachment {}: {}", attachment.getId(), e.getMessage());
+        }
     }
 }

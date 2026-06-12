@@ -1,7 +1,10 @@
-import { onUnmounted } from 'vue'
-import { Client } from '@stomp/stompjs'
+import { onBeforeUnmount } from 'vue'
+import { subscribe } from './useStompClient'
 
-type WsEventType = 'nodeLog' | 'statusChanged' | 'logsCleared' | 'scrapeStatusChanged'
+/**
+ * Pipeline WebSocket 事件类型。
+ */
+export type WsEventType = 'nodeLog' | 'statusChanged' | 'logsCleared' | 'scrapeStatusChanged'
     | 'taskStatusChanged' | 'jobStatusChanged'
 
 export interface WsEvent {
@@ -15,44 +18,33 @@ export interface WsEvent {
     timestamp?: number
 }
 
+/**
+ * Pipeline WS composable — 基于 useStompClient 单例管理器。
+ *
+ * 用法不变：
+ *   const { connect, disconnect } = usePipelineWs()
+ *   connect('/topic/task/xxx', (event) => { ... })
+ *   disconnect()
+ *
+ * 区别：底层共享同一个 STOMP Client，支持同时订阅多个 topic。
+ */
 export function usePipelineWs() {
-    let stompClient: Client | null = null
-    const handlers = new Map<string, (event: WsEvent) => void>()
+    let unsub: (() => void) | null = null
 
     function connect(topic: string, onEvent: (event: WsEvent) => void) {
-        if (stompClient) stompClient.deactivate()
-
-        handlers.clear()
-        handlers.set(topic, onEvent)
-
-        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-        stompClient = new Client({
-            brokerURL: proto + '//' + location.host + '/ws',
-            reconnectDelay: 3000,
-            onConnect: () => {
-                stompClient!.subscribe(topic, (msg) => {
-                    try {
-                        const body = JSON.parse(msg.body) as WsEvent
-                        const handler = handlers.get(topic)
-                        if (handler) handler(body)
-                    } catch (e) {
-                        console.warn('[WS] Failed to parse message', e)
-                    }
-                })
-            },
-        })
-        stompClient.activate()
+        // 如果之前有订阅，先取消
+        disconnect()
+        unsub = subscribe(topic, onEvent as (body: any) => void)
     }
 
     function disconnect() {
-        if (stompClient) {
-            stompClient.deactivate()
-            stompClient = null
+        if (unsub) {
+            unsub()
+            unsub = null
         }
-        handlers.clear()
     }
 
-    onUnmounted(() => disconnect())
+    onBeforeUnmount(() => disconnect())
 
     return { connect, disconnect }
 }

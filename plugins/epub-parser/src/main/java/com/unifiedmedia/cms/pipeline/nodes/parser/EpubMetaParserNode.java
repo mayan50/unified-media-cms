@@ -63,7 +63,7 @@ public class EpubMetaParserNode extends BaseProcessingNode implements EntityData
             if (creator instanceof String s && !s.isBlank()) {
                 List<String> authors = creator instanceof List<?> l ? l.stream().map(Object::toString).toList()
                         : List.of(s);
-                authors.forEach(a -> context.getAssetDraft().addCreator("作者", a));
+                authors.forEach(a -> context.getAssetDraft().addCreator(CreatorRole.AUTHOR, a));
             }
         }
         if (metadata.containsKey("description")) context.getAssetDraft().setSummary((String) metadata.get("description"));

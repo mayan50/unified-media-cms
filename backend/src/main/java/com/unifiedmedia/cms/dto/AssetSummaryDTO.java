@@ -17,7 +17,7 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AssetSummaryDto {
+public class AssetSummaryDTO {
     private UUID id;
     private String title;
 

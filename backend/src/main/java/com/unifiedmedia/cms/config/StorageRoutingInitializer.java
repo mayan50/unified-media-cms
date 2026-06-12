@@ -1,18 +1,30 @@
 package com.unifiedmedia.cms.config;
 
 import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.entity.StorageRouting;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.repository.StorageRoutingRepository;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import lombok.RequiredArgsConstructor;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import lombok.extern.slf4j.Slf4j;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.context.event.EventListener;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.stereotype.Component;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.transaction.annotation.Transactional;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 import java.nio.file.Path;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import java.util.Map;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 /**
  * 项目启动时写入基础兜底路由规则和默认本地存储节点。
@@ -33,7 +45,7 @@ public class StorageRoutingInitializer {
     public void initDefaultRouting() {
         // ── 1. 确保至少存在一个 LOCAL 存储节点 ──
         StorageNode defaultNode = storageNodeRepository.findAll().stream()
-                .filter(n -> "LOCAL".equals(n.getProviderType()))
+                .filter(n -> StorageProviderType.LOCAL.name().equals(n.getProviderType()))
                 .findFirst()
                 .orElse(null);
 
@@ -41,7 +53,7 @@ public class StorageRoutingInitializer {
             String basePath = resolveDefaultBasePath();
             defaultNode = StorageNode.builder()
                     .name("本地存储")
-                    .providerType("LOCAL")
+                    .providerType(StorageProviderType.LOCAL.name())
                     .basePath(basePath)
                     .connectionConfig("{}")
                     .isReadonly(false)

@@ -125,7 +125,7 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
             author = extractAuthorFromIntro(introText);
         }
         if (author != null && !author.isBlank()) {
-            context.getAssetDraft().addCreator("作者", author);
+            context.getAssetDraft().addCreator(CreatorRole.AUTHOR, author);
             log.info("[ChapterParserNode] Found author: {}", author);
         }
 

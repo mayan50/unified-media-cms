@@ -11,42 +11,42 @@ import java.util.UUID;
 @Data
 public class TaskDetailResponse {
     private PipelineTask task;
-    private AssetBriefDto asset;
+    private AssetBriefDTO asset;
     private BookDetail bookDetail;
-    private List<CreatorDto> creators;
-    private List<TagDto> tags;
-    private List<CategoryDto> categories;
-    private List<ExternalIdDto> externalIds;
+    private List<CreatorDTO> creators;
+    private List<TagDTO> tags;
+    private List<CategoryDTO> categories;
+    private List<ExternalIdDTO> externalIds;
     private List<PipelineTaskNodeLog> nodeLogs;
 
     @Data
-    public static class AssetBriefDto {
+    public static class AssetBriefDTO {
         private UUID id;
         private String title;
     }
 
     @Data
-    public static class CreatorDto {
+    public static class CreatorDTO {
         private UUID id;
         private String name;
         private String role;
     }
 
     @Data
-    public static class TagDto {
+    public static class TagDTO {
         private UUID id;
         private String name;
     }
 
     @Data
-    public static class CategoryDto {
+    public static class CategoryDTO {
         private UUID id;
         private String name;
         private String mediaType;
     }
 
     @Data
-    public static class ExternalIdDto {
+    public static class ExternalIdDTO {
         private UUID id;
         private String source;
         private String identifier;

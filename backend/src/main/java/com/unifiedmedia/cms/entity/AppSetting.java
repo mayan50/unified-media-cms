@@ -5,29 +5,23 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
+import lombok.experimental.SuperBuilder;
+import lombok.extern.slf4j.Slf4j;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-import java.time.LocalDateTime;
-import java.util.UUID;
-
 @Data
+@Slf4j
+@EqualsAndHashCode(callSuper = true)
 @Entity
 @Table(name = "app_settings")
-@Builder
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AppSetting {
+public class AppSetting extends BaseTimedEntity {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
 
     @Column(name = "setting_key", nullable = false, unique = true, length = 100)
     private String settingKey;
@@ -37,24 +31,10 @@ public class AppSetting {
     @Column(name = "setting_value", nullable = false, columnDefinition = "jsonb")
     private String settingValue;
 
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
-
     @JsonProperty("settingValue")
     public Object getSettingValueParsed() {
         if (settingValue == null) return null;
         try { return MAPPER.readValue(settingValue, new TypeReference<>() {}); }
-        catch (Exception e) { return settingValue; }
-    }
-
-    @PrePersist
-    protected void onCreate() {
-        if (id == null) id = UUID.randomUUID();
-        if (updatedAt == null) updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    protected void onUpdate() {
-        updatedAt = LocalDateTime.now();
+        catch (Exception e) { log.warn("Failed to parse settingValue for key '{}': {}", settingKey, e.getMessage()); return settingValue; }
     }
 }

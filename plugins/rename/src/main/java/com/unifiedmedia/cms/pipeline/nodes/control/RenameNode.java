@@ -30,7 +30,7 @@ public class RenameNode extends BaseProcessingNode {
     @Override
     public void execute(TaskContext context) {
         String title = context.getAssetDraft() != null ? context.getAssetDraft().getTitle() : null;
-        String author = context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of()).stream().findFirst().orElse(null);
+        String author = context.getAssetDraft().getCurrentCreators().getOrDefault(CreatorRole.AUTHOR, List.of()).stream().findFirst().orElse(null);
         String newName = (author != null ? author + " - " : "") + title;
         context.addLog("ok", "重命名: " + newName);
         log.info("[RenameNode] Renamed to: {}", newName);

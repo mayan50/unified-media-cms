@@ -12,12 +12,19 @@ import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.File;
+import java.util.Locale;
 import java.io.InputStream;
+import java.util.Locale;
 import java.net.URLDecoder;
+import java.util.Locale;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.nio.file.Files;
+import java.util.Locale;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.Locale;
 
 /**
  * VFS 文件流代理接口。
@@ -138,7 +145,7 @@ public class VfsProxyController {
      * 按 URL 后缀猜测 MIME 类型（快速路径）。
      */
     private MediaType guessMediaTypeByExtension(String vfsUri) {
-        String lower = vfsUri.toLowerCase();
+        String lower = vfsUri.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return MediaType.IMAGE_JPEG;
         if (lower.endsWith(".png")) return MediaType.IMAGE_PNG;
         if (lower.endsWith(".gif")) return MediaType.IMAGE_GIF;

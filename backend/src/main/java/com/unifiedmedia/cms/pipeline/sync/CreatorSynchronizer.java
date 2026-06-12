@@ -4,6 +4,7 @@ import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.AssetCreator;
 import com.unifiedmedia.cms.entity.Creator;
 import com.unifiedmedia.cms.pipeline.core.AssetDraft;
+import com.unifiedmedia.cms.pipeline.core.CreatorRole;
 import com.unifiedmedia.cms.repository.AssetCreatorRepository;
 import com.unifiedmedia.cms.repository.CreatorRepository;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +21,7 @@ public class CreatorSynchronizer implements AssetDataSynchronizer {
 
     @Override
     public void synchronize(AssetDraft draft, Asset managedAsset) {
-        Map<String, List<String>> pendingCreators = draft.getPendingCreators();
+        Map<CreatorRole, List<String>> pendingCreators = draft.getPendingCreators();
         if (pendingCreators.isEmpty()) return;
 
         // 先收集所有名字批量查询已有 Creator

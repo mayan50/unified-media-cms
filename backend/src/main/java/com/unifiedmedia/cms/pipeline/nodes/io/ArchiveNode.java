@@ -6,8 +6,11 @@ import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;
+import java.util.Locale;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.Locale;
 
 /**
  * 归档节点 — 重构后只产出 VfsSaveCommand，不直接执行 I/O。
@@ -45,7 +48,7 @@ public class ArchiveNode extends BaseOutputNode implements EntityDataOperator {
             String vfsUri = target.getProviderType().toLowerCase() + "://" + target.getStorageNodeId() + "/" + target.getRemotePath();
             // 源文件处理方式 — 仅对 ORIGINAL_SOURCE 角色生效
             String actionStr = context.getPipelineData("sourceFileAction", String.class);
-            SourceFileAction action = actionStr != null ? SourceFileAction.valueOf(actionStr.toUpperCase()) : SourceFileAction.NONE;
+            SourceFileAction action = actionStr != null ? SourceFileAction.valueOf(actionStr.toUpperCase(Locale.ROOT)) : SourceFileAction.NONE;
             context.addCommand(VfsSaveCommand.fromUri(
                     vfsUri,
                     MediaCategory.BOOK,

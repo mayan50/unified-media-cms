@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, markRaw, reactive, computed } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { VueFlow, useVueFlow, type Node, type Edge } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
@@ -7,10 +8,13 @@ import { Controls } from '@vue-flow/controls'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
-import { getTemplates, createTemplate, updateTemplate, getNodeRegistry } from '../../api/modules'
+import { getTemplates, createTemplate, updateTemplate, getNodeRegistry } from '../../api/endpoints'
+import type { Template, NodeRegistryCategory } from '../../api/types'
 import { useToast } from '../../composables/useToast'
 import FlowNode from '../../components/FlowNode.vue'
 import StoragePathSelector from '../../components/StoragePathSelector.vue'
+
+const { t } = useI18n()
 
 const { toast } = useToast()
 const route = useRoute()
@@ -51,7 +55,7 @@ const REQUIRES_INPUT = new Set(['ArchiveNode','RenameNode','LlmAnalyzerNode','Do
 const TERMINATOR_NODES = new Set(['ArchiveNode'])
 
 // ---- State ----
-const templates = ref<any[]>([])
+const templates = ref<Template[]>([])
 const loading = ref(false)
 const editorVisible = ref(false)
 const editId = ref<string | null>(null)
@@ -62,7 +66,7 @@ const searchKeyword = ref('')
 const filteredTemplates = computed(() => {
   if (!searchKeyword.value) return templates.value
   const q = searchKeyword.value.toLowerCase()
-  return templates.value.filter((t: any) => (t.name || '').toLowerCase().includes(q))
+  return templates.value.filter(t => (t.name || '').toLowerCase().includes(q))
 })
 const editDesc = ref('')
 
@@ -83,7 +87,7 @@ const selectedNodeId = ref<string | null>(null)
 // Config dialog
 const configDialogVisible = ref(false)
 const configNode = ref<Node | null>(null)
-const configForm = ref<Record<string, any>>({})
+const configForm = ref<Record<string, unknown>>({})
 
 // Context menu
 const ctxMenu = reactive({ visible: false, x: 0, y: 0, type: '' as 'node' | 'edge', id: '' })
@@ -101,7 +105,7 @@ onMounted(async () => {
     // 刷新后恢复编辑器状态
     const editQuery = route.query.edit as string | undefined
     if (editQuery) {
-      const tpl = templates.value.find((t: any) => t.id === editQuery)
+      const tpl = templates.value.find(t => t.id === editQuery)
       if (tpl) openEditTemplate(tpl)
     }
   } finally {
@@ -111,7 +115,7 @@ onMounted(async () => {
 
 // ---- Connect edges ----
 onConnect((params) => {
-  addEdges([{ ...params, animated: true, style: { stroke: '#8b6ffc', strokeWidth: 2 } }])
+  addEdges([{ ...params, animated: true, style: { stroke: 'var(--accent)', strokeWidth: 2 } }])
 })
 
 // ---- Node interactions ----
@@ -227,12 +231,13 @@ function checkFlow() {
   const errors: { type: string; message: string; nodeIds: string[] }[] = []
 
   for (const n of flowNodes.value) { if (n.data) n.data.error = '' }
-  if (nodes.length === 0) { toast.warning('画布上没有节点'); return }
+  if (nodes.length === 0) { toast.warning(t('template.noNodesOnCanvas')); return }
 
   const hasIncoming = new Set<string>()
   const hasOutgoing = new Set<string>()
   const adj = new Map<string, string[]>()
   for (const e of edges) {
+    if (!e.source || !e.target) continue // 跳过损坏的边
     hasIncoming.add(e.target); hasOutgoing.add(e.source)
     if (!adj.has(e.source)) adj.set(e.source, [])
     adj.get(e.source)!.push(e.target)
@@ -240,11 +245,11 @@ function checkFlow() {
 
   const orphans = nodes.filter(n => !hasIncoming.has(n.id) && !hasOutgoing.has(n.id))
   if (orphans.length > 0)
-    errors.push({ type: 'orphan', message: `${orphans.length} 个游离节点未连接任何连线`, nodeIds: orphans.map(n => n.id) })
+    errors.push({ type: 'orphan', message: t('template.orphanNodes', { count: orphans.length }), nodeIds: orphans.map(n => n.id) })
 
   const missingInput = nodes.filter(n => REQUIRES_INPUT.has(n.data?.name) && !hasIncoming.has(n.id))
   if (missingInput.length > 0)
-    errors.push({ type: 'missing_input', message: `${missingInput.length} 个节点缺少必要输入`, nodeIds: missingInput.map(n => n.id) })
+    errors.push({ type: 'missing_input', message: t('template.missingInputNodes', { count: missingInput.length }), nodeIds: missingInput.map(n => n.id) })
 
   const WHITE = 0, GRAY = 1, BLACK = 2
   const color = new Map<string, number>()
@@ -261,33 +266,33 @@ function checkFlow() {
   }
   for (const n of nodes) { if (color.get(n.id) === WHITE) { dfs(n.id); if (cycleFound) break } }
   if (cycleFound)
-    errors.push({ type: 'cycle', message: '检测到循环路径，流程不能包含死循环', nodeIds: cycleNodes })
+    errors.push({ type: 'cycle', message: t('template.cycleDetected'), nodeIds: cycleNodes })
 
   if (!nodes.some(n => TERMINATOR_NODES.has(n.data?.name)))
-    errors.push({ type: 'no_terminator', message: '流程缺少结束节点（归档写入），数据流无法落地', nodeIds: [] })
+    errors.push({ type: 'no_terminator', message: t('template.noTerminatorNode'), nodeIds: [] })
 
   // IO 检查：分析模板是否需要输入/输出路径
   const nodeTypes = new Set(nodes.map(n => registryMap.value.get(n.data?.name)?.nodeType))
   const needsInput = nodeTypes.has('INPUT')
   const needsOutput = nodeTypes.has('OUTPUT')
   const ioMessages: string[] = []
-  if (needsInput) ioMessages.push('⚠ 此流水线需要输入路径（新建任务时必须提供）')
-  else ioMessages.push('✓ 此流水线不需要输入路径')
-  if (needsOutput) ioMessages.push('⚠ 此流水线需要输出路径（新建任务时必须提供）')
-  else ioMessages.push('✓ 此流水线不需要输出路径')
+  if (needsInput) ioMessages.push(t('template.needsInputPath'))
+  else ioMessages.push(t('template.noInputPathNeeded'))
+  if (needsOutput) ioMessages.push(t('template.needsOutputPath'))
+  else ioMessages.push(t('template.noOutputPathNeeded'))
 
   for (const err of errors) {
     for (const nid of err.nodeIds) {
       const node = flowNodes.value.find(n => n.id === nid)
-      if (node?.data) node.data.error = err.type === 'orphan' ? '游离节点' : err.type === 'missing_input' ? '缺少输入' : '循环路径'
+      if (node?.data) node.data.error = err.type === 'orphan' ? t('template.orphanNode') : err.type === 'missing_input' ? t('template.missingInput') : t('template.cyclePath')
     }
   }
   validationErrors.value = errors
 
   if (errors.length === 0) {
-    toast.success('流程检查通过！无逻辑错误\n' + ioMessages.join('\n'))
+    toast.success(t('template.checkPassed') + '\n' + ioMessages.join('\n'))
   } else {
-    toast.confirm('流程检查发现问题', [...errors.map(e => `• ${e.message}`), '', ...ioMessages].join('\n'))
+    toast.confirm(t('template.checkFoundIssues'), [...errors.map(e => `• ${e.message}`), '', ...ioMessages].join('\n'))
   }
 }
 
@@ -298,7 +303,11 @@ async function saveAndDeploy() {
 
   // Cycle check
   const adj = new Map<string, string[]>()
-  for (const e of edges) { if (!adj.has(e.source)) adj.set(e.source, []); adj.get(e.source)!.push(e.target) }
+  for (const e of edges) {
+    if (!e.source || !e.target) continue // 跳过损坏的边
+    if (!adj.has(e.source)) adj.set(e.source, [])
+    adj.get(e.source)!.push(e.target)
+  }
   const WHITE = 0, GRAY = 1, BLACK = 2
   const color = new Map<string, number>()
   for (const n of nodes) color.set(n.id, WHITE)
@@ -320,7 +329,7 @@ async function saveAndDeploy() {
   }
   for (const n of nodes) { if (color.get(n.id) === WHITE) { dfs(n.id); if (cycleFound) break } }
   if (cycleFound) {
-    toast.error(`检测到死循环路径: ${cyclePath.join(' → ')}`)
+    toast.error(t('template.cyclePathDetected', { path: cyclePath.join(' → ') }))
     return
   }
 
@@ -329,7 +338,7 @@ async function saveAndDeploy() {
   for (const e of edges) { connected.add(e.source); connected.add(e.target) }
   const orphans = nodes.filter(n => !connected.has(n.id))
   if (orphans.length > 0) {
-    const ok = await toast.confirm('孤岛节点警告', `存在 ${orphans.length} 个游离节点，是否继续？`)
+    const ok = await toast.confirm(t('template.orphanWarningTitle'), t('template.orphanWarningMessage', { count: orphans.length }))
     if (!ok) return
   }
 
@@ -341,7 +350,7 @@ async function saveAndDeploy() {
     edges: edges.map(e => ({ id: e.id, source: e.source, target: e.target, sourcePort: e.sourceHandle || 'default' })),
   }
   if (!editName.value.trim()) {
-    toast.warning('请输入模板名称')
+    toast.warning(t('template.nameRequired'))
     return
   }
   try {
@@ -350,13 +359,13 @@ async function saveAndDeploy() {
     } else {
       await createTemplate({ name: editName.value.trim(), description: editDesc.value, graphPayload, isDefault: false })
     }
-    toast.success('模板已保存')
+    toast.success(t('template.saveSuccess'))
     editorVisible.value = false
     router.replace({ query: {} })
     const { data } = await getTemplates()
     templates.value = data
   } catch (e: any) {
-    const msg = e?.response?.data?.message || e?.response?.data?.error || '保存失败'
+    const msg = e?.response?.data?.message || e?.response?.data?.error || t('toast.saveFailed')
     toast.error(msg)
   }
 }
@@ -370,12 +379,12 @@ function openNewTemplate() {
   router.replace({ query: { edit: 'new' } })
 }
 
-function openEditTemplate(tpl: any) {
+function openEditTemplate(tpl: Template) {
   editId.value = tpl.id; editName.value = tpl.name; editDesc.value = tpl.description || ''
 
   if (tpl.graphPayload && tpl.graphPayload.nodes) {
     const gp = tpl.graphPayload
-    flowNodes.value = gp.nodes.map((n: any, i: number) => {
+    flowNodes.value = gp.nodes.map((n, i) => {
       const reg = findNodeDef(n.name)
       return {
         id: n.id, type: 'custom', position: n.position || { x: 260, y: 80 + i * 100 },
@@ -392,11 +401,13 @@ function openEditTemplate(tpl: any) {
         },
       }
     })
-    flowEdges.value = (gp.edges || []).map((e: any) => ({
-      id: e.id, source: e.source, target: e.target,
-      animated: true, style: { stroke: '#8b6ffc', strokeWidth: 2 },
-      sourceHandle: e.sourcePort === 'default' ? undefined : e.sourcePort,
-    }))
+    flowEdges.value = (gp.edges || [])
+      .filter(e => e.id && e.source && e.target) // 跳过缺少必要字段的边，防止 parseEdge 崩溃
+      .map(e => ({
+        id: e.id, source: e.source, target: e.target,
+        animated: true, style: { stroke: 'var(--accent)', strokeWidth: 2 },
+        sourceHandle: e.sourcePort === 'default' ? undefined : e.sourcePort,
+      }))
   }
   editorVisible.value = true
   router.replace({ query: { edit: editId.value! } })
@@ -409,15 +420,15 @@ function openEditTemplate(tpl: any) {
     <template v-if="!editorVisible">
       <div class="page-toolbar">
         <div class="page-toolbar-left">
-          <h3>模版编排</h3>
+          <h3>{{ t('workshop.templates') }}</h3>
           <div class="view-toggle ml-3">
             <v-btn icon="mdi-view-grid" size="small" :variant="viewMode==='card'?'tonal':'plain'" :color="viewMode==='card'?'primary':undefined" @click="viewMode='card'" />
             <v-btn icon="mdi-view-list" size="small" :variant="viewMode==='table'?'tonal':'plain'" :color="viewMode==='table'?'primary':undefined" @click="viewMode='table'" />
           </div>
-          <v-text-field v-model="searchKeyword" placeholder="搜索模板名称" prepend-inner-icon="mdi-magnify" density="compact" hide-details clearable style="width:200px" />
+          <v-text-field v-model="searchKeyword" :placeholder="t('workshop.searchJobName')" prepend-inner-icon="mdi-magnify" density="compact" hide-details clearable style="width:200px" />
         </div>
         <div class="page-toolbar-right">
-          <v-btn color="primary" prepend-icon="mdi-plus" @click="openNewTemplate">新建模板</v-btn>
+          <v-btn color="primary" prepend-icon="mdi-plus" @click="openNewTemplate">{{ t('template.createTemplate') }}</v-btn>
         </div>
       </div>
 
@@ -428,9 +439,9 @@ function openEditTemplate(tpl: any) {
         <div v-for="tpl in filteredTemplates" :key="tpl.id" class="page-card tpl-card" @click="openEditTemplate(tpl)">
           <div class="page-card-top">
             <span class="page-card-name">{{ tpl.name }}</span>
-            <v-chip v-if="tpl.isDefault" size="x-small" color="success" variant="tonal">默认</v-chip>
+            <v-chip v-if="tpl.isDefault" size="x-small" color="success" variant="tonal">{{ t('template.isDefault') }}</v-chip>
           </div>
-          <div class="tpl-card-desc">{{ tpl.description || '无描述' }}</div>
+          <div class="tpl-card-desc">{{ tpl.description || t('settings.noDescription') }}</div>
           <div class="tpl-card-nodes">
             <v-chip
               v-for="(n, i) in (tpl.graphPayload?.nodes || [])"
@@ -444,23 +455,23 @@ function openEditTemplate(tpl: any) {
             </v-chip>
           </div>
         </div>
-        <div v-if="!filteredTemplates.length && !loading" class="text-caption text-disabled text-center py-10" style="grid-column:1/-1">暂无模板，点击新建开始</div>
+        <div v-if="!filteredTemplates.length && !loading" class="text-caption text-disabled text-center py-10" style="grid-column:1/-1">{{ t('template.noTemplates') }}</div>
       </div>
 
       <!-- Table View -->
       <div v-else class="page-body">
         <div class="page-table-wrap">
           <v-table density="compact" hover>
-            <thead><tr><th>模板名称</th><th>描述</th><th>节点数</th><th>默认</th></tr></thead>
+            <thead><tr><th>{{ t('template.templateName') }}</th><th>{{ t('common.description') }}</th><th>{{ t('settings.nodeCountCol') }}</th><th>{{ t('template.isDefault') }}</th></tr></thead>
             <tbody><tr v-for="tpl in filteredTemplates" :key="tpl.id" @click="openEditTemplate(tpl)" style="cursor:pointer">
               <td class="fw-medium">{{ tpl.name }}</td>
               <td class="text-caption text-disabled">{{ tpl.description || '-' }}</td>
               <td class="text-caption">{{ tpl.graphPayload?.nodes?.length || 0 }}</td>
-              <td><v-chip v-if="tpl.isDefault" size="x-small" color="success" variant="tonal">默认</v-chip><span v-else class="text-caption text-disabled">-</span></td>
+              <td><v-chip v-if="tpl.isDefault" size="x-small" color="success" variant="tonal">{{ t('template.isDefault') }}</v-chip><span v-else class="text-caption text-disabled">-</span></td>
             </tr></tbody>
           </v-table>
         </div>
-        <div v-if="!filteredTemplates.length && !loading" class="text-caption text-disabled text-center py-10">暂无模板，点击新建开始</div>
+        <div v-if="!filteredTemplates.length && !loading" class="text-caption text-disabled text-center py-10">{{ t('template.noTemplates') }}</div>
       </div>
     </template>
 
@@ -468,17 +479,17 @@ function openEditTemplate(tpl: any) {
     <div v-else class="flow-editor">
       <div class="flow-topbar">
         <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="editorVisible = false; router.replace({ query: {} })" />
-        <v-text-field v-model="editName" placeholder="模板名称" density="compact" class="tpl-name-input" />
-        <v-text-field v-model="editDesc" placeholder="模板描述 (可选)" density="compact" class="tpl-desc-input" />
+        <v-text-field v-model="editName" :placeholder="t('template.templateName')" density="compact" class="tpl-name-input" />
+        <v-text-field v-model="editDesc" :placeholder="t('template.descOptional')" density="compact" class="tpl-desc-input" />
         <v-spacer />
-        <v-btn size="default" prepend-icon="mdi-check-circle" @click="checkFlow">检查流程</v-btn>
-        <v-btn color="primary" size="default" @click="saveAndDeploy">保存并部署</v-btn>
+        <v-btn size="default" prepend-icon="mdi-check-circle" @click="checkFlow">{{ t('template.checkFlow') }}</v-btn>
+        <v-btn color="primary" size="default" @click="saveAndDeploy">{{ t('template.saveAndDeploy') }}</v-btn>
       </div>
 
       <div class="flow-body">
         <!-- LEFT: Node Palette -->
         <aside class="node-palette">
-          <div class="palette-title">节点组件</div>
+          <div class="palette-title">{{ t('template.nodeComponents') }}</div>
           <div v-for="cat in categories" :key="cat.key" class="cat-group">
             <div class="cat-header" @click="toggleCategory(cat.key)">
               <span class="cat-icon">{{ cat.icon }}</span>
@@ -519,7 +530,7 @@ function openEditTemplate(tpl: any) {
             @edge-context-menu="onEdgeContextMenu"
             @pane-click="onPaneClick"
             :node-types="{ custom: markRaw(FlowNode) }"
-            :edge-style="{ stroke: '#8b6ffc', strokeWidth: 2 }"
+            :edge-style="{ stroke: 'var(--accent)', strokeWidth: 2 }"
             class="vue-flow-dark"
           >
             <Background :gap="20" :size="1" />
@@ -532,9 +543,9 @@ function openEditTemplate(tpl: any) {
     <!-- Config Dialog -->
     <v-dialog v-model="configDialogVisible" max-width="560">
       <v-card v-if="configNode" class="config-dialog-card">
-        <v-card-title class="text-h6 pa-6 pb-2">{{ configNode.data?.icon }} {{ configNode.data?.label }} 配置</v-card-title>
+        <v-card-title class="text-h6 pa-6 pb-2">{{ configNode.data?.icon }} {{ configNode.data?.label }} {{ t('template.nodeConfig') }}</v-card-title>
         <v-card-text class="config-dialog-body">
-          <v-text-field :model-value="configNode.data?.name" label="节点类型" disabled density="default" class="mb-4" />
+          <v-text-field :model-value="configNode.data?.name" :label="t('template.nodeType')" disabled density="default" class="mb-4" />
           <p v-if="configNode.data?.description" class="config-desc mb-4">{{ configNode.data.description }}</p>
 
           <template v-for="field in (registryMap.get(configNode.data?.name)?.configSchema || [])" :key="field.key">
@@ -552,16 +563,16 @@ function openEditTemplate(tpl: any) {
           </template>
 
           <template v-if="configNode.data?.name === 'RouterNode'">
-            <v-text-field v-model="configForm.condition" label="条件表达式" placeholder="detectedFormat == 'TXT'" density="default" class="mb-4" />
+            <v-text-field v-model="configForm.condition" :label="t('template.conditionExpr')" placeholder="detectedFormat == 'TXT'" density="default" class="mb-4" />
           </template>
 
           <v-divider class="my-4" />
-          <v-textarea v-model="configForm.note" label="备注" :rows="3" placeholder="可选" density="default" />
+          <v-textarea v-model="configForm.note" :label="t('template.note')" :rows="3" :placeholder="t('common.optional')" density="default" />
         </v-card-text>
         <v-card-actions class="config-dialog-actions pa-4">
           <v-spacer />
-          <v-btn size="large" variant="text" @click="configDialogVisible = false">取消</v-btn>
-          <v-btn size="large" color="primary" @click="applyConfig">应用配置</v-btn>
+          <v-btn size="large" variant="text" @click="configDialogVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn size="large" color="primary" @click="applyConfig">{{ t('template.applyConfig') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -570,12 +581,12 @@ function openEditTemplate(tpl: any) {
     <Teleport to="body">
       <div v-if="ctxMenu.visible" class="ctx-menu" :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }" @click.stop>
         <template v-if="ctxMenu.type === 'node'">
-          <div class="ctx-item" @click="ctxMenuConfigure"><v-icon icon="mdi-cog" size="14" class="mr-2" />配置节点</div>
+          <div class="ctx-item" @click="ctxMenuConfigure"><v-icon icon="mdi-cog" size="14" class="mr-2" />{{ t('template.configNode') }}</div>
           <div class="ctx-sep"></div>
-          <div class="ctx-item ctx-danger" @click="ctxMenuDeleteNode"><v-icon icon="mdi-delete" size="14" class="mr-2" />删除节点</div>
+          <div class="ctx-item ctx-danger" @click="ctxMenuDeleteNode"><v-icon icon="mdi-delete" size="14" class="mr-2" />{{ t('template.deleteNode') }}</div>
         </template>
         <template v-if="ctxMenu.type === 'edge'">
-          <div class="ctx-item ctx-danger" @click="ctxMenuDeleteEdge"><v-icon icon="mdi-delete" size="14" class="mr-2" />删除连线</div>
+          <div class="ctx-item ctx-danger" @click="ctxMenuDeleteEdge"><v-icon icon="mdi-delete" size="14" class="mr-2" />{{ t('template.deleteEdge') }}</div>
         </template>
       </div>
     </Teleport>

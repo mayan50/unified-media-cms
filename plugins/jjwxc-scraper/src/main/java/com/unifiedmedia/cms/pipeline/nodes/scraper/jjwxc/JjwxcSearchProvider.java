@@ -65,7 +65,7 @@ public class JjwxcSearchProvider implements ScraperSearchProvider {
                 basicDraft.setTitle(c.title());
                 if (c.authors() != null) {
                     for (String a : c.authors()) {
-                        basicDraft.addCreator("作者", a);
+                        basicDraft.addCreator(CreatorRole.AUTHOR, a);
                     }
                 }
                 if (c.tags() != null) {
@@ -95,7 +95,7 @@ public class JjwxcSearchProvider implements ScraperSearchProvider {
             }
             if (enriched.authors() != null) {
                 for (String a : enriched.authors()) {
-                    assetDraft.addCreator("作者", a);
+                    assetDraft.addCreator(CreatorRole.AUTHOR, a);
                 }
             }
             if (enriched.tags() != null) {

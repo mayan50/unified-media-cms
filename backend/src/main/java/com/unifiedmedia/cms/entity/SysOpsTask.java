@@ -2,9 +2,9 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 /**
  * 通用运维任务子项（Task）。
@@ -13,18 +13,17 @@ import java.util.UUID;
 @Entity
 @Table(name = "sys_ops_tasks", indexes = {
         @Index(name = "idx_ops_task_job_id", columnList = "job_id"),
-        @Index(name = "idx_ops_task_key", columnList = "task_key", unique = true)
+        @Index(name = "idx_ops_task_key", columnList = "task_key")
+}, uniqueConstraints = {
+        @UniqueConstraint(name = "uk_ops_task_job_key", columnNames = {"job_id", "task_key"})
 })
 @Getter
 @Setter
-@Builder
+@EqualsAndHashCode(callSuper = true, exclude = "job")
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class SysOpsTask {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+public class SysOpsTask extends BaseEntity {
 
     /**
      * 所属批次。
@@ -66,10 +65,6 @@ public class SysOpsTask {
     @Column(name = "retry_count")
     @Builder.Default
     private Integer retryCount = 0;
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
 
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;

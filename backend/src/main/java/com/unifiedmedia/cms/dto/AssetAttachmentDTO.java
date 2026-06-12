@@ -5,6 +5,7 @@ import com.unifiedmedia.cms.config.VfsUriSerializer;
 import lombok.Builder;
 import lombok.Data;
 
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
@@ -34,4 +35,6 @@ public class AssetAttachmentDTO {
     /** 代理访问 URL（前端直接使用），序列化时自动将 VFS URI 转为 HTTP 代理 URL */
     @JsonSerialize(using = VfsUriSerializer.class)
     private String proxyUrl;
+
+    private LocalDateTime createdAt;
 }

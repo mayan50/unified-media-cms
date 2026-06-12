@@ -1,12 +1,8 @@
 package com.unifiedmedia.cms.controller;
 
-import com.unifiedmedia.cms.dto.AssetDetailResponse;
-import com.unifiedmedia.cms.dto.AssetRecommendation;
-import com.unifiedmedia.cms.dto.AssetSummaryDto;
-import com.unifiedmedia.cms.dto.AssetUpdateFullRequest;
-import com.unifiedmedia.cms.entity.Asset;
-import com.unifiedmedia.cms.entity.AssetFile;
+import com.unifiedmedia.cms.dto.*;
 import com.unifiedmedia.cms.service.AssetService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -23,55 +19,46 @@ public class AssetController {
     private final AssetService assetService;
 
     @GetMapping
-    public List<Asset> list() {
-        return assetService.getAllAssets();
+    public List<AssetDTO> list() {
+        return assetService.getAllAssets().stream()
+                .map(AssetDTO::fromEntity)
+                .toList();
     }
 
     @GetMapping("/summaries")
-    public List<AssetSummaryDto> listSummaries() {
+    public List<AssetSummaryDTO> listSummaries() {
         return assetService.getAllAssetSummaries();
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<Asset> get(@PathVariable UUID id) {
+    public ResponseEntity<AssetDTO> get(@PathVariable UUID id) {
         return assetService.getAsset(id)
-                .map(ResponseEntity::ok)
+                .map(asset -> ResponseEntity.ok(AssetDTO.fromEntity(asset)))
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/{id}/detail")
-    public ResponseEntity<AssetDetailResponse> getDetail(@PathVariable UUID id) {
-        try {
-            return ResponseEntity.ok(assetService.getAssetDetail(id));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.notFound().build();
-        }
+    public AssetDetailResponse getDetail(@PathVariable UUID id) {
+        return assetService.getAssetDetail(id);
     }
 
     @GetMapping("/{id}/recommendations")
-    public ResponseEntity<List<AssetRecommendation>> getRecommendations(
+    public List<AssetRecommendation> getRecommendations(
             @PathVariable UUID id,
             @RequestParam(defaultValue = "10") int limit) {
-        try {
-            return ResponseEntity.ok(assetService.getRecommendations(id, limit));
-        } catch (IllegalArgumentException e) {
-            return ResponseEntity.notFound().build();
-        }
+        return assetService.getRecommendations(id, limit);
     }
 
     @GetMapping("/{id}/files")
-    public List<AssetFile> getFiles(@PathVariable UUID id) {
-        return assetService.getAssetFiles(id);
-    }
-
-    @PutMapping("/{id}")
-    public Asset update(@PathVariable UUID id, @RequestBody Map<String, Object> body) {
-        return assetService.updateAsset(id, body);
+    public List<AssetFileDTO> getFiles(@PathVariable UUID id) {
+        return assetService.getAssetFiles(id).stream()
+                .map(AssetFileDTO::fromEntity)
+                .toList();
     }
 
     @PutMapping("/{id}/full")
-    public Map<String, Object> updateFull(@PathVariable UUID id, @RequestBody AssetUpdateFullRequest body) {
-        return assetService.updateAssetFull(id, body);
+    public AssetUpdateResponse updateFull(@PathVariable UUID id, @RequestBody AssetUpdateFullRequest body) {
+        return assetService.updateAssetFullTyped(id, body);
     }
 
     @DeleteMapping("/{id}")
@@ -81,13 +68,15 @@ public class AssetController {
     }
 
     @PostMapping("/batch-delete")
-    public ResponseEntity<Map<String, Object>> batchDelete(@RequestBody Map<String, Object> body) {
-        @SuppressWarnings("unchecked")
-        List<String> ids = (List<String>) body.get("ids");
-        if (ids == null || ids.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "ids 不能为空"));
+    public ResponseEntity<?> batchDelete(@Valid @RequestBody BatchDeleteRequest request) {
+        List<UUID> uuids;
+        try {
+            uuids = request.getIds().stream().map(UUID::fromString).toList();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "Bad Request", "message", "ids 包含非法 UUID 格式"));
         }
-        int deleted = assetService.batchDeleteAssets(ids.stream().map(UUID::fromString).toList());
-        return ResponseEntity.ok(Map.of("deleted", deleted));
+        int deleted = assetService.batchDeleteAssets(uuids);
+        return ResponseEntity.ok(new BatchDeleteResponse(deleted));
     }
 }

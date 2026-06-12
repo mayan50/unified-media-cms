@@ -9,7 +9,9 @@ import lombok.experimental.Accessors;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
+import java.util.Locale;
 import java.util.stream.Collectors;
+import java.util.Locale;
 
 /**
  * 节点注册表服务 — 从动态 NodeRegistry 实时获取所有节点，
@@ -59,7 +61,7 @@ public class NodeRegistryService {
         return Arrays.stream(NodeType.values())
                 .filter(grouped::containsKey)
                 .map(type -> new CategoryDef(
-                        type.name().toLowerCase(),
+                        type.name().toLowerCase(Locale.ROOT),
                         type.getLabel(),
                         type.getIcon(),
                         grouped.get(type)))

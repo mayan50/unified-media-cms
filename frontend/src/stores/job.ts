@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { getJobs } from '../api/modules'
+import { getJobs } from '../api/endpoints'
+import type { PipelineJob } from '../api/types'
 
 export const useJobStore = defineStore('job', () => {
-  const jobs = ref<any[]>([])
+  const jobs = ref<PipelineJob[]>([])
   const loading = ref(false)
 
   async function fetchJobs() {

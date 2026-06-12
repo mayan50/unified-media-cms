@@ -4,8 +4,8 @@ import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.BookDetail;
 import com.unifiedmedia.cms.entity.MediaDetail;
 import com.unifiedmedia.cms.entity.PipelineTask;
-import com.unifiedmedia.cms.enums.ScrapeStatus;
-import com.unifiedmedia.cms.enums.PipelineTaskStatus;
+import com.unifiedmedia.cms.pipeline.core.ScrapeStatus;
+import com.unifiedmedia.cms.pipeline.core.PipelineTaskStatus;
 import com.unifiedmedia.cms.pipeline.core.AssetDraft;
 import com.unifiedmedia.cms.pipeline.core.MediaDetailDraft;
 import com.unifiedmedia.cms.pipeline.core.ScraperSearchRequest;
@@ -51,14 +51,15 @@ public class ScrapeController {
     public ResponseEntity<?> search(@RequestBody SearchRequest body) {
         Optional<ScraperSearchProvider> opt = searchProviderRegistry.getProvider(body.getSource());
         if (opt.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Unknown source: " + body.getSource()));
+            return ResponseEntity.badRequest().body(Map.of("error", "Bad Request", "message", "Unknown source: " + body.getSource()));
         }
 
         ScraperSearchProvider provider = opt.get();
         if (body.getMediaType() != null &&
-                !provider.getSupportedMediaTypes().contains(body.getMediaType())) {
-            return ResponseEntity.badRequest().body(Map.of("error",
-                    "Source " + body.getSource() + " does not support media type: " + body.getMediaType()));
+                !provider.getSupportedMediaTypes().stream()
+                        .anyMatch(t -> t != null && t.equalsIgnoreCase(body.getMediaType()))) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Bad Request",
+                    "message", "Source " + body.getSource() + " does not support media type: " + body.getMediaType()));
         }
 
         ScraperSearchRequest request = ScraperSearchRequest.builder()
@@ -92,49 +93,46 @@ public class ScrapeController {
      */
     @PostMapping("/apply")
     public ResponseEntity<?> apply(@RequestBody Map<String, Object> body) {
-        try {
-            // 手动反序列化，处理 MediaDetailDraft 多态
-            Object resultObj = body.get("result");
-            if (resultObj == null) {
-                return ResponseEntity.badRequest().body(Map.of("error", "No result data"));
+        Object resultObj = body.get("result");
+        if (resultObj == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Bad Request", "message", "Missing result field"));
+        }
+
+        ScraperSearchResult result = objectMapper.convertValue(resultObj, ScraperSearchResult.class);
+        if (result.getAssetDraft() == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Bad Request", "message", "No asset data in result"));
+        }
+
+        AssetDraft draft = result.getAssetDraft();
+        draft.setDataSource(AssetDraft.DataSource.MANUAL);
+
+        String assetIdStr = (String) body.get("assetId");
+        if (assetIdStr == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Bad Request", "message", "Missing assetId field"));
+        }
+        UUID assetId = UUID.fromString(assetIdStr);
+        Asset asset = assetRepository.findById(assetId)
+                .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + assetId));
+
+        txTemplate.executeWithoutResult(status -> {
+            // Merge search result draft into Asset entity
+            assetDraftMapper.mergeDraftToEntity(draft, asset);
+
+            // Sync all shadow fields (creators, tags, categories, reviews, tracks)
+            assetSyncService.syncPendingData(draft, asset);
+
+            assetRepository.save(asset);
+
+            // Sync media detail if present
+            MediaDetailDraft detailDraft = result.getDetailDraft();
+            if (detailDraft != null) {
+                BookDetail bookDetail = bookDetailRepository.findByAssetId(asset.getId())
+                        .orElseGet(() -> BookDetail.builder().assetId(asset.getId()).build());
+                detailDraftMapper.mergeDraftToEntity(detailDraft, bookDetail);
+                bookDetailRepository.save(bookDetail);
             }
 
-            ScraperSearchResult result = objectMapper.convertValue(resultObj, ScraperSearchResult.class);
-            if (result.getAssetDraft() == null) {
-                return ResponseEntity.badRequest().body(Map.of("error", "No asset data in result"));
-            }
-
-            AssetDraft draft = result.getAssetDraft();
-            draft.setDataSource(AssetDraft.DataSource.MANUAL);
-
-            String assetIdStr = (String) body.get("assetId");
-            if (assetIdStr == null) {
-                return ResponseEntity.badRequest().body(Map.of("error", "No assetId"));
-            }
-            UUID assetId = UUID.fromString(assetIdStr);
-            Asset asset = assetRepository.findById(assetId)
-                    .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + assetId));
-
-            txTemplate.executeWithoutResult(status -> {
-                // Merge search result draft into Asset entity
-                assetDraftMapper.mergeDraftToEntity(draft, asset);
-
-                // Sync all shadow fields (creators, tags, categories, reviews, tracks)
-                assetSyncService.syncPendingData(draft, asset);
-
-                assetRepository.save(asset);
-
-                // Sync media detail if present
-                MediaDetailDraft detailDraft = result.getDetailDraft();
-                if (detailDraft != null) {
-                    BookDetail bookDetail = bookDetailRepository.findByAssetId(asset.getId())
-                            .orElseGet(() -> BookDetail.builder().assetId(asset.getId()).build());
-                    detailDraftMapper.mergeDraftToEntity(detailDraft, bookDetail);
-                    bookDetailRepository.save(bookDetail);
-                }
-            });
-
-            // Update task scrape status
+            // Update task scrape status — 在同一事务中，确保数据一致性
             Object taskIdObj = body.get("taskId");
             if (taskIdObj != null) {
                 UUID taskId = UUID.fromString((String) taskIdObj);
@@ -144,12 +142,9 @@ public class ScrapeController {
                     taskRepository.save(task);
                 });
             }
+        });
 
-            return ResponseEntity.ok(Map.of("success", true));
-        } catch (Exception e) {
-            log.error("[ScrapeController] Failed to apply search result", e);
-            return ResponseEntity.internalServerError().body(Map.of("error", e.getMessage()));
-        }
+        return ResponseEntity.ok(Map.of("success", true));
     }
 
     /**
@@ -157,15 +152,11 @@ public class ScrapeController {
      */
     @PostMapping("/tasks/{taskId}/resume")
     public ResponseEntity<?> resumeTask(@PathVariable UUID taskId) {
-        Optional<PipelineTask> optTask = taskRepository.findById(taskId);
-        if (optTask.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
+        PipelineTask task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new IllegalArgumentException("PipelineTask not found: " + taskId));
 
-        PipelineTask task = optTask.get();
         if (!PipelineTaskStatus.PENDING_ARBITRATION.name().equals(task.getStatus())) {
-            return ResponseEntity.badRequest().body(Map.of("error",
-                    "PipelineTask is not in PENDING_ARBITRATION state: " + task.getStatus()));
+            throw new IllegalStateException("PipelineTask is not in PENDING_ARBITRATION state: " + task.getStatus());
         }
 
         task.setStatus(PipelineTaskStatus.PENDING.name());
@@ -173,13 +164,7 @@ public class ScrapeController {
         task.setManualOverride(true);
         taskRepository.save(task);
 
-        // Trigger pipeline resume
-        try {
-            lifecycleManager.resumeTask(taskId);
-        } catch (Exception e) {
-            log.error("[ScrapeController] Failed to trigger resume for task {}", taskId, e);
-            return ResponseEntity.internalServerError().body(Map.of("error", "Failed to trigger resume: " + e.getMessage()));
-        }
+        lifecycleManager.resumeTask(taskId);
 
         return ResponseEntity.ok(Map.of("success", true, "message", "PipelineTask queued for resume"));
     }
@@ -189,12 +174,9 @@ public class ScrapeController {
      */
     @GetMapping("/tasks/{taskId}/candidates")
     public ResponseEntity<?> getCandidates(@PathVariable UUID taskId) {
-        Optional<PipelineTask> optTask = taskRepository.findById(taskId);
-        if (optTask.isEmpty()) {
-            return ResponseEntity.notFound().build();
-        }
+        PipelineTask task = taskRepository.findById(taskId)
+                .orElseThrow(() -> new IllegalArgumentException("PipelineTask not found: " + taskId));
 
-        PipelineTask task = optTask.get();
         if (task.getArbitrationData() == null || task.getArbitrationData().isBlank()) {
             return ResponseEntity.ok(List.of());
         }

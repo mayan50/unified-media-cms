@@ -2,23 +2,20 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-import java.time.LocalDateTime;
 import java.util.*;
 
 @Entity
 @Table(name = "asset_files")
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AssetFile {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class AssetFile extends BaseTimedEntity {
 
     @Column(name = "asset_id", nullable = false)
     private UUID assetId;
@@ -48,20 +45,4 @@ public class AssetFile {
     @Column(name = "media_details", columnDefinition = "jsonb", nullable = false)
     @Builder.Default
     private Map<String, Object> mediaDetails = new HashMap<>();
-
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-        if (updatedAt == null) updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    void preUpdate() { updatedAt = LocalDateTime.now(); }
 }

@@ -5,23 +5,20 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.unifiedmedia.cms.config.VfsUriSerializer;
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-import java.time.LocalDateTime;
 import java.util.*;
 
 @Entity
 @Table(name = "assets")
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true, exclude = {"tags", "categories"})
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Asset {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class Asset extends BaseTimedEntity {
 
     @Column(nullable = false, length = 500)
     private String title;
@@ -66,12 +63,6 @@ public class Asset {
     @Builder.Default
     private Set<String> lockedFields = new HashSet<>();
 
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
-
     // ==================== Smart Setters (field-lock aware) ====================
 
     public void updateTitle(String v) {
@@ -98,14 +89,4 @@ public class Asset {
     public boolean isFieldLocked(String fieldName) {
         return lockedFields.contains(fieldName);
     }
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-        if (updatedAt == null) updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    void preUpdate() { updatedAt = LocalDateTime.now(); }
 }

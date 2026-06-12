@@ -26,8 +26,6 @@ import java.util.*;
 public class PipelineTaskContextFactory {
 
     private final AssetRepository assetRepository;
-    private final AssetCreatorRepository assetCreatorRepository;
-    private final CreatorRepository creatorRepository;
     private final BookDetailRepository bookDetailRepository;
     private final PipelineTaskRepository taskRepository;
     private final AssetFileRepository assetFileRepository;
@@ -47,14 +45,6 @@ public class PipelineTaskContextFactory {
 
         globalConfigs.forEach(ctx::setPipelineData);
 
-        // 已有作者
-        List<AssetCreator> acs = assetCreatorRepository.findByAssetId(asset.getId());
-        if (!acs.isEmpty()) {
-            List<String> authorNames = acs.stream()
-                    .filter(ac -> "作者".equals(ac.getRole()))
-                    .map(ac -> creatorRepository.findById(ac.getCreatorId()).map(Creator::getName).orElse(null))
-                    .filter(Objects::nonNull).toList();
-        }
         return ctx;
     }
 
@@ -146,21 +136,14 @@ public class PipelineTaskContextFactory {
     }
 
     /**
-     * 同 Job 内 Task 匹配 — 原有逻辑保留。
+     * 同 Job 内 Task 匹配 — 用唯一约束直接查找，避免全量加载。
      */
     private Asset findBySameJobTask(UUID jobId, VfsFile file) {
-        List<PipelineTask> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
-        for (int i = tasks.size() - 1; i >= 0; i--) {
-            String remotePath = file.getRemotePath();
-            String taskFilePath = tasks.get(i).getFilePath();
-            if (remotePath != null && remotePath.equals(taskFilePath)) {
-                PipelineTask prev = tasks.get(i);
-                if (prev.getAssetId() != null) {
-                    return assetRepository.findById(prev.getAssetId()).orElse(null);
-                }
-            }
-        }
-        return null;
+        if (file.getRemotePath() == null) return null;
+        return taskRepository.findByJobIdAndFilePath(jobId, file.getRemotePath())
+                .filter(t -> t.getAssetId() != null)
+                .map(t -> assetRepository.findById(t.getAssetId()).orElse(null))
+                .orElse(null);
     }
 
     /**

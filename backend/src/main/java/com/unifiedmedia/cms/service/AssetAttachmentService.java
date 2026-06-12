@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,10 +39,12 @@ public class AssetAttachmentService {
      *   <li>如果没有 primary，取第一个附件</li>
      *   <li>如果没有任何 COVER 附件 → coverUrl 设为 null</li>
      * </ol>
+     * <p>
+     * 使用 REQUIRES_NEW 传播，确保在新事务中执行，能看到所有并发上传已提交的附件。
      *
      * @param assetId 资产 ID
      */
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void syncCoverUrl(UUID assetId) {
         Asset asset = assetRepository.findById(assetId).orElse(null);
         if (asset == null) {
@@ -50,6 +53,37 @@ public class AssetAttachmentService {
         }
 
         List<AssetAttachment> covers = attachmentRepository.findByAssetIdAndAttachmentRole(assetId, "COVER");
+
+        // 自动修复 primary — 保证同角色下有且仅有一个 primary
+        AssetAttachment currentPrimary = null;
+        List<AssetAttachment> duplicatePrimaries = new ArrayList<>();
+        for (AssetAttachment a : covers) {
+            if (Boolean.TRUE.equals(a.getIsPrimary())) {
+                if (currentPrimary == null) {
+                    currentPrimary = a;
+                } else {
+                    duplicatePrimaries.add(a);
+                }
+            }
+        }
+
+        if (currentPrimary == null && !covers.isEmpty()) {
+            // 没有 primary — 提升第一个
+            AssetAttachment newPrimary = covers.get(0);
+            newPrimary.setIsPrimary(true);
+            attachmentRepository.save(newPrimary);
+            currentPrimary = newPrimary;
+            log.info("[AssetAttachmentService] Auto-promoted first COVER attachment to primary: assetId={}, attachmentId={}",
+                    assetId, newPrimary.getId());
+        } else if (!duplicatePrimaries.isEmpty()) {
+            // 多个 primary — 清除多余的，只保留第一个
+            for (AssetAttachment dup : duplicatePrimaries) {
+                dup.setIsPrimary(false);
+                attachmentRepository.save(dup);
+                log.info("[AssetAttachmentService] Cleared duplicate primary: assetId={}, attachmentId={}",
+                        assetId, dup.getId());
+            }
+        }
 
         // 优先取 primary，没有 primary 取第一个
         AssetAttachment primaryCover = covers.stream()
@@ -77,7 +111,7 @@ public class AssetAttachmentService {
      * @param assetId  资产 ID
      * @param role     附件角色（AssetRole.name() 或原始字符串）
      */
-    @Transactional
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void syncRoleField(UUID assetId, String role) {
         if (role == null) return;
 

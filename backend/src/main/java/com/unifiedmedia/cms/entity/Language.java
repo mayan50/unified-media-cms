@@ -2,20 +2,17 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
-
-import java.util.UUID;
+import lombok.experimental.SuperBuilder;
 
 @Entity
 @Table(name = "languages")
-@Data
-@Builder
+@Getter
+@Setter
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class Language {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class Language extends BaseEntity {
 
     @Column(nullable = false, unique = true, length = 20)
     private String code;  // zh-CN, en, ja, ko, etc.
@@ -28,9 +25,4 @@ public class Language {
 
     @Column(name = "short_name", length = 20)
     private String shortName;  // 中文 / English
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-    }
 }

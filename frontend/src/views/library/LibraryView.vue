@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
-import { getAssetSummaries, deleteAsset, batchDeleteAssets } from '@/api/modules'
+import { getAssetSummaries, deleteAsset, batchDeleteAssets } from '@/api/endpoints'
 import { useToast } from '@/composables/useToast'
+import { formatWordCount as formatWordCountUtil } from '@/utils/format'
+
+const { t } = useI18n()
 
 const { toast } = useToast()
 const router = useRouter()
@@ -60,12 +64,12 @@ async function doBatchDelete() {
   try {
     const ids = Array.from(selectedIds.value)
     await batchDeleteAssets(ids)
-    toast.success(`已删除 ${ids.length} 个资产`)
+    toast.success(t('library.deleteNAssets', { count: ids.length }))
     assets.value = assets.value.filter(a => !selectedIds.value.has(a.id))
     selectedIds.value.clear()
     confirmBatchDeleteVisible.value = false
   } catch (e: any) {
-    toast.error(e?.response?.data?.message || '批量删除失败')
+    toast.error(e?.response?.data?.message || t('toast.deleteFailed'))
   } finally { batchDeleting.value = false }
 }
 
@@ -95,7 +99,7 @@ function ctxScrape() {
   if (!ctxAsset.value) return
   closeCtxMenu()
   // Navigate to task detail if we can find one, otherwise show toast
-  toast.info('刮削功能：请从任务记录进入，或在资产详情页触发')
+  toast.info(t('library.scrapeFromTask'))
 }
 
 function ctxDelete() {
@@ -116,11 +120,11 @@ async function doDelete() {
   deleting.value = true
   try {
     await deleteAsset(deleteTarget.value.id)
-    toast.success('已删除')
+    toast.success(t('toast.deleted'))
     assets.value = assets.value.filter(a => a.id !== deleteTarget.value.id)
     selectedIds.value.delete(deleteTarget.value.id)
   } catch (e: any) {
-    toast.error(e?.response?.data?.message || '删除失败')
+    toast.error(e?.response?.data?.message || t('common.deleteFailed'))
   } finally {
     deleting.value = false
     confirmDeleteVisible.value = false
@@ -138,17 +142,11 @@ const filtered = computed(() => {
   )
 })
 
-function formatWordCount(n: number | null): string {
-  if (n == null) return ''
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M 字'
-  if (n >= 10_000) return (n / 10_000).toFixed(1).replace(/\.0$/, '') + '万 字'
-  if (n >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'K 字'
-  return n + ' 字'
-}
+function formatWordCount(n: number | null): string { return formatWordCountUtil(n) }
 
 const completionLabels: Record<string, string> = {
-  completed: '已完结',
-  ongoing: '连载中',
+  completed: t('library.completionCompleted'),
+  ongoing: t('library.completionOngoing'),
 }
 
 function goToDetail(id: string) {
@@ -165,7 +163,7 @@ async function fetchData() {
     const { data } = await getAssetSummaries()
     assets.value = data || []
   } catch (e) {
-    console.error('Failed to load asset summaries', e)
+    // 错误已由全局拦截器处理
   } finally { loading.value = false }
 }
 
@@ -176,16 +174,19 @@ onMounted(async () => {
   await fetchData()
   document.addEventListener('click', onDocClick)
 })
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick)
+})
 </script>
 
 <template>
   <div class="lib-page" @click="onDocClick">
     <!-- Header -->
     <div class="lib-header">
-      <h1 class="lib-title">📚 媒体库</h1>
+      <h1 class="lib-title">📚 {{ t('library.title') }}</h1>
       <v-text-field
         v-model="search"
-        placeholder="搜索标题或作者…"
+        :placeholder="t('library.searchPlaceholder')"
         prepend-inner-icon="mdi-magnify"
         density="compact"
         variant="outlined"
@@ -195,16 +196,18 @@ onMounted(async () => {
       />
       <!-- Batch actions area -->
       <div class="lib-batch-area">
-        <v-checkbox-btn
+        <v-checkbox
           :model-value="isAllSelected"
           :indeterminate="isPartialSelected"
           density="compact"
           hide-details
+          color="primary"
           @click.stop="toggleSelectAll"
-          title="全选"
+          :title="t('common.all')"
+          class="lib-select-all-cb"
         />
         <template v-if="selectMode">
-          <span class="lib-sel-count">已选 {{ selectedIds.size }}</span>
+          <span class="lib-sel-count">{{ t('library.selected', { count: selectedIds.size }) }}</span>
           <v-menu v-model="batchMenu" :close-on-content-click="true">
             <template v-slot:activator="{ props }">
               <v-btn icon="mdi-dots-vertical" size="small" variant="tonal" v-bind="props" />
@@ -212,11 +215,11 @@ onMounted(async () => {
             <v-list density="compact" min-width="140">
               <v-list-item @click="confirmBatchDeleteVisible = true; batchMenu = false">
                 <template v-slot:prepend><v-icon icon="mdi-delete" color="error" /></template>
-                <v-list-item-title>批量删除</v-list-item-title>
+                <v-list-item-title>{{ t('library.batchDelete') }}</v-list-item-title>
               </v-list-item>
             </v-list>
           </v-menu>
-          <v-btn icon="mdi-close" size="x-small" variant="text" @click="clearSelection" title="取消选择" />
+          <v-btn icon="mdi-close" size="x-small" variant="text" @click="clearSelection" :title="t('library.cancelSelection')" />
         </template>
       </div>
     </div>
@@ -235,11 +238,13 @@ onMounted(async () => {
       >
         <!-- Checkbox overlay -->
         <div class="lib-card-check" :class="{ 'lib-card-check-visible': selectMode || isSelected(a.id) }">
-          <v-checkbox-btn
+          <v-checkbox
             :model-value="isSelected(a.id)"
             density="compact"
             hide-details
+            color="primary"
             @click.stop="toggleSelect(a.id)"
+            class="lib-card-cb"
           />
         </div>
 
@@ -262,20 +267,20 @@ onMounted(async () => {
 
         <!-- Info -->
         <div class="lib-card-body">
-          <div class="lib-card-title" :title="a.title || ''">{{ a.title || '未命名' }}</div>
+          <div class="lib-card-title" :title="a.title || ''">{{ a.title || t('library.untitled') }}</div>
           <div class="lib-card-author">
             <v-icon icon="mdi-account-edit" size="13" color="secondary" />
-            <span>{{ a.authors || '佚名' }}</span>
+            <span>{{ a.authors || t('library.anonymous') }}</span>
           </div>
           <div class="lib-card-words">
             <v-icon icon="mdi-text-box-outline" size="13" color="secondary" />
-            {{ a.wordCount ? formatWordCount(a.wordCount) : '未统计字数' }}
+            {{ a.wordCount ? formatWordCount(a.wordCount) : t('library.noWordCount') }}
           </div>
           <div class="lib-card-tags">
             <template v-if="a.categoryNames?.length">
               <span v-for="cat in a.categoryNames.slice(0, 3)" :key="cat" class="lib-card-tag">{{ cat }}</span>
             </template>
-            <span v-else class="lib-card-tag lib-card-tag-empty">未分类</span>
+            <span v-else class="lib-card-tag lib-card-tag-empty">{{ t('library.uncategorized') }}</span>
           </div>
         </div>
       </div>
@@ -283,11 +288,11 @@ onMounted(async () => {
       <!-- Empty states -->
       <div v-if="filtered.length === 0 && assets.length > 0" class="lib-empty">
         <v-icon icon="mdi-magnify-close" size="48" color="secondary" />
-        <p>未找到匹配的作品</p>
+        <p>{{ t('library.noMatch') }}</p>
       </div>
       <div v-if="assets.length === 0" class="lib-empty">
         <v-icon icon="mdi-bookshelf" size="48" color="secondary" />
-        <p>媒体库还是空的，去添加一些作品吧</p>
+        <p>{{ t('library.emptyLibrary') }}</p>
       </div>
     </div>
 
@@ -296,16 +301,16 @@ onMounted(async () => {
       <v-list density="compact" min-width="160">
         <v-list-item @click="ctxEdit">
           <template v-slot:prepend><v-icon icon="mdi-pencil" /></template>
-          <v-list-item-title>编辑</v-list-item-title>
+          <v-list-item-title>{{ t('common.edit') }}</v-list-item-title>
         </v-list-item>
         <v-list-item @click="ctxScrape">
           <template v-slot:prepend><v-icon icon="mdi-magnify" /></template>
-          <v-list-item-title>刮削元数据</v-list-item-title>
+          <v-list-item-title>{{ t('library.scrapeMetadata') }}</v-list-item-title>
         </v-list-item>
         <v-divider />
         <v-list-item @click="ctxDelete" class="text-error">
           <template v-slot:prepend><v-icon icon="mdi-delete" color="error" /></template>
-          <v-list-item-title>删除</v-list-item-title>
+          <v-list-item-title>{{ t('common.delete') }}</v-list-item-title>
         </v-list-item>
       </v-list>
     </v-menu>
@@ -313,17 +318,17 @@ onMounted(async () => {
     <!-- Confirm single delete -->
     <v-dialog v-model="confirmDeleteVisible" max-width="420" persistent>
       <v-card>
-        <v-card-title>确认删除</v-card-title>
+        <v-card-title>{{ t('dialog.confirmDelete') }}</v-card-title>
         <v-card-text>
-          确定删除「<strong>{{ deleteTarget?.title }}</strong>」吗？
+          {{ t('common.confirm') }}{{ t('common.delete') }}「<strong>{{ deleteTarget?.title }}</strong>」？
           <v-alert type="warning" variant="tonal" class="mt-3" density="compact">
-            将删除该资产的所有关联产出文件（EPUB、封面等），源文件（TXT）不会被删除。
+            {{ t('library.deleteSingleMessage') }}
           </v-alert>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="confirmDeleteVisible = false">取消</v-btn>
-          <v-btn color="error" :loading="deleting" @click="doDelete">删除</v-btn>
+          <v-btn variant="text" @click="confirmDeleteVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="error" :loading="deleting" @click="doDelete">{{ t('common.delete') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -331,17 +336,17 @@ onMounted(async () => {
     <!-- Confirm batch delete -->
     <v-dialog v-model="confirmBatchDeleteVisible" max-width="480" persistent>
       <v-card>
-        <v-card-title>批量删除确认</v-card-title>
+        <v-card-title>{{ t('library.batchDeleteConfirm') }}</v-card-title>
         <v-card-text>
-          确定删除选中的 <strong>{{ selectedIds.size }}</strong> 个资产吗？
+          {{ t('library.batchDelete') }} <strong>{{ selectedIds.size }}</strong> {{ t('common.confirm').toLowerCase() }}？
           <v-alert type="warning" variant="tonal" class="mt-3" density="compact">
-            将删除所有关联产出文件（EPUB、封面等），源文件（TXT）不会被删除。此操作不可恢复。
+            {{ t('library.batchDeleteMessage') }}
           </v-alert>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="confirmBatchDeleteVisible = false">取消</v-btn>
-          <v-btn color="error" :loading="batchDeleting" @click="doBatchDelete">删除</v-btn>
+          <v-btn variant="text" @click="confirmBatchDeleteVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="error" :loading="batchDeleting" @click="doBatchDelete">{{ t('common.delete') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -390,19 +395,48 @@ onMounted(async () => {
 .lib-card:hover .lib-card-check,
 .lib-card-check-visible { opacity: 1; }
 
+/* Card checkbox — ensure visible check mark */
+.lib-card-cb {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.lib-card-cb :deep(.v-selection-control) {
+  min-height: 28px !important;
+  height: 28px !important;
+}
+.lib-card-cb :deep(.v-selection-control__input) {
+  width: 20px !important;
+  height: 20px !important;
+}
+.lib-card-cb :deep(.v-selection-control__input .v-icon) {
+  font-size: 20px !important;
+}
+
+/* Select-all header checkbox */
+.lib-select-all-cb {
+  margin: 0 !important;
+  padding: 0 !important;
+}
+.lib-select-all-cb :deep(.v-selection-control) {
+  min-height: 32px !important;
+}
+.lib-select-all-cb :deep(.v-selection-control__input .v-icon) {
+  font-size: 22px !important;
+}
+
 /* ── Cover ── */
 .lib-card-cover {
   position: relative;
   aspect-ratio: 3 / 4;
   overflow: hidden;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, var(--info) 0%, var(--accent) 100%);
 }
 .lib-card-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 .lib-card-placeholder {
   position: absolute; inset: 0;
   display: flex; align-items: center; justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, var(--info) 0%, var(--accent) 100%);
 }
 
 .lib-card-gradient {

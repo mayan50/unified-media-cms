@@ -8,12 +8,16 @@ import com.unifiedmedia.cms.pipeline.engine.JobSourceScanner;
 import com.unifiedmedia.cms.pipeline.sniffer.TikaMediaFormatSniffer;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
-import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
 import com.unifiedmedia.cms.pipeline.spi.PipelineEventListener;
 import com.unifiedmedia.cms.repository.*;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,7 +75,7 @@ public class PipelineJobService {
         if (graph == null || graph.isEmpty()) throw new IllegalArgumentException("模板无 graph_payload");
         graphParser.parseAndValidate(graph); // 提交时强制校验，防死循环恶意发包
 
-        PipelineJob job = PipelineJob.builder().name(jobName).templateId(t.getId()).status("PENDING").executionGraph(graph).build();
+        PipelineJob job = PipelineJob.builder().name(jobName).templateId(t.getId()).status(PipelineTaskStatus.PENDING.name()).executionGraph(graph).build();
         if (inputPath != null && !inputPath.isEmpty()) {
             Object sid = inputPath.getOrDefault("storageNodeId", inputPath.get("storage_node_id"));
             if (sid != null && !sid.toString().isBlank()) job.setInputStorageNodeId(UUID.fromString(sid.toString()));
@@ -84,7 +88,7 @@ public class PipelineJobService {
         }
         // 源文件处理方式
         if (sourceFileAction != null && !sourceFileAction.isBlank()) {
-            job.setSourceFileAction(sourceFileAction.toUpperCase());
+            job.setSourceFileAction(sourceFileAction.toUpperCase(Locale.ROOT));
         } else {
             job.setSourceFileAction("NONE");
         }
@@ -96,7 +100,7 @@ public class PipelineJobService {
     @Async
     public void startJob(UUID jobId) {
         // 毫秒级编程式事务：只包裹删除，用完立刻归还连接
-        transactionTemplate.executeWithoutResult(status -> {
+        transactionTemplate.executeWithoutResult(tx -> {
             List<PipelineTask> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
             List<UUID> oldTaskIds = oldTasks.stream().map(PipelineTask::getId).toList();
             if (!oldTaskIds.isEmpty()) taskNodeLogRepository.deleteByTaskIdIn(oldTaskIds);
@@ -107,7 +111,9 @@ public class PipelineJobService {
     }
 
     @Async
-    public void continueJob(UUID jobId) { executeJob(jobId); }
+    public void continueJob(UUID jobId) {
+        executeJob(jobId);
+    }
 
     @Async
     public void retryTask(UUID taskId) {
@@ -122,22 +128,22 @@ public class PipelineJobService {
 
         // 2. 校验文件路径
         if (ft.getFilePath() == null) {
-            ft.setStatus("FAILED");
+            ft.setStatus(PipelineTaskStatus.FAILED.name());
             ft.setErrorMessage("File path missing, cannot retry");
             taskRepository.save(ft);
             for (var listener : eventListeners) {
-                listener.onTaskStatusChanged(taskId, job.getId(), "FAILED", "文件路径缺失");
+                listener.onTaskStatusChanged(taskId, job.getId(), PipelineTaskStatus.FAILED.name(), "文件路径缺失");
             }
             return;
         }
 
         File file = new File(ft.getFilePath());
         if (!file.exists()) {
-            ft.setStatus("FAILED");
+            ft.setStatus(PipelineTaskStatus.FAILED.name());
             ft.setErrorMessage("文件不存在: " + ft.getFilePath());
             taskRepository.save(ft);
             for (var listener : eventListeners) {
-                listener.onTaskStatusChanged(taskId, job.getId(), "FAILED", "文件不存在: " + ft.getFilePath());
+                listener.onTaskStatusChanged(taskId, job.getId(), PipelineTaskStatus.FAILED.name(), "文件不存在: " + ft.getFilePath());
             }
             return;
         }
@@ -148,11 +154,11 @@ public class PipelineJobService {
         // 4. 解析执行图
         PipelineGraphParser.DagResult parsed = getOrParseGraph(job.getId(), job.getExecutionGraph());
         if (parsed == null || parsed.nodes().isEmpty()) {
-            ft.setStatus("FAILED");
+            ft.setStatus(PipelineTaskStatus.FAILED.name());
             ft.setErrorMessage("执行图为空");
             taskRepository.save(ft);
             for (var listener : eventListeners) {
-                listener.onTaskStatusChanged(taskId, job.getId(), "FAILED", "执行图为空");
+                listener.onTaskStatusChanged(taskId, job.getId(), PipelineTaskStatus.FAILED.name(), "执行图为空");
             }
             return;
         }
@@ -177,20 +183,20 @@ public class PipelineJobService {
         if (!oldTaskIds.isEmpty()) taskNodeLogRepository.deleteByTaskIdIn(oldTaskIds);
         taskRepository.deleteByJobId(jobId);
         PipelineJob j = jobRepository.findById(jobId).orElseThrow();
-        j.setStatus("PENDING"); jobRepository.save(j);
+        j.setStatus(PipelineTaskStatus.PENDING.name()); jobRepository.save(j);
     }
 
     @Transactional
     public void stopJob(UUID jobId) {
         PipelineJob j = jobRepository.findById(jobId).orElseThrow();
-        if (!"RUNNING".equals(j.getStatus())) throw new IllegalStateException("作业未在运行");
-        j.setStatus("FAILED"); jobRepository.save(j);
+        if (!PipelineTaskStatus.RUNNING.name().equals(j.getStatus())) throw new IllegalStateException("作业未在运行");
+        j.setStatus(PipelineTaskStatus.FAILED.name()); jobRepository.save(j);
     }
 
     @Transactional
     public void updateJob(UUID jobId, Map<String, Object> body) {
         PipelineJob j = jobRepository.findById(jobId).orElseThrow();
-        if ("RUNNING".equals(j.getStatus())) throw new IllegalStateException("运行中不可编辑");
+        if (PipelineTaskStatus.RUNNING.name().equals(j.getStatus())) throw new IllegalStateException("运行中不可编辑");
 
         if (body.containsKey("name")) {
             String nn = ((String) body.get("name")).trim();
@@ -213,7 +219,7 @@ public class PipelineJobService {
     @Transactional
     public void deleteJob(UUID jobId, boolean deleteAssets, boolean deleteSourceFiles) {
         PipelineJob j = jobRepository.findById(jobId).orElseThrow();
-        if ("RUNNING".equals(j.getStatus())) throw new IllegalStateException("运行中不可删除");
+        if (PipelineTaskStatus.RUNNING.name().equals(j.getStatus())) throw new IllegalStateException("运行中不可删除");
         List<PipelineTask> oldTasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
         List<UUID> oldTaskIds = oldTasks.stream().map(PipelineTask::getId).toList();
         if (!oldTaskIds.isEmpty()) taskNodeLogRepository.deleteByTaskIdIn(oldTaskIds);
@@ -225,12 +231,12 @@ public class PipelineJobService {
 
     private void executeJob(UUID jobId) {
         PipelineJob job = jobRepository.findById(jobId).orElseThrow();
-        job.setStatus("RUNNING");
+        job.setStatus(PipelineTaskStatus.RUNNING.name());
         jobRepository.save(job);
 
         PipelineGraphParser.DagResult parsed = getOrParseGraph(jobId, job.getExecutionGraph());
         if (parsed == null || parsed.nodes().isEmpty()) {
-            job.setStatus("FAILED");
+            job.setStatus(PipelineTaskStatus.FAILED.name());
             job.setErrorMessage("执行图解析失败或为空");
             jobRepository.save(job);
             return;
@@ -239,7 +245,7 @@ public class PipelineJobService {
         // 使用 JobSourceScanner 扫描源文件
         List<VfsFile> files = scanSourceFiles(job);
         if (files.isEmpty()) {
-            job.setStatus("COMPLETED");
+            job.setStatus(PipelineTaskStatus.FAILED.name());
             job.setErrorMessage("源目录未发现任何有效媒体文件");
             jobRepository.save(job);
             return;
@@ -255,12 +261,12 @@ public class PipelineJobService {
 
         try {
             CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
-            job.setStatus("COMPLETED");
+            job.setStatus(PipelineTaskStatus.SUCCESS.name());
             jobRepository.save(job);
             log.info("[PipelineJob] {} completed", jobId);
         } catch (Exception e) {
             log.error("[PipelineJob] {} failed: {}", jobId, e.getMessage(), e);
-            job.setStatus("FAILED");
+            job.setStatus(PipelineTaskStatus.FAILED.name());
             job.setErrorMessage("流水线执行异常: " + e.getMessage());
             jobRepository.save(job);
         }
@@ -295,7 +301,13 @@ public class PipelineJobService {
 
     // ==================== 图算法（委托 PipelineGraphParser）====================
 
+    private static final int GRAPH_CACHE_MAX_SIZE = 64;
+
     private PipelineGraphParser.DagResult getOrParseGraph(UUID jobId, Map<String, Object> graph) {
+        // 简易 LRU：超过上限时清空缓存（图结构通常相同，清空后重新填充不影响性能）
+        if (graphCache.size() >= GRAPH_CACHE_MAX_SIZE) {
+            graphCache.clear();
+        }
         return graphCache.computeIfAbsent(jobId, id -> graphParser.parseAndValidate(graph));
     }
 
@@ -316,7 +328,7 @@ public class PipelineJobService {
                             .remotePath(af.getRemotePath())
                             .localPath(af.getRemotePath())
                             .fileName(af.getFileName())
-                            .providerType("LOCAL")
+                            .providerType(StorageProviderType.LOCAL.name())
                             .storageNodeId(af.getStorageNodeId())
                             .format(MediaFormat.fromExtension(af.getMediaFormat()))
                             .mimeType(af.getMimeType())
@@ -330,14 +342,14 @@ public class PipelineJobService {
                 .remotePath(ft.getFilePath())
                 .localPath(ft.getFilePath())
                 .fileName(file.getName())
-                .providerType("LOCAL")
+                .providerType(StorageProviderType.LOCAL.name())
                 .storageNodeId(job.getInputStorageNodeId())
                 .build();
 
         // 用 sniffer 检测 MIME → 再转 MediaFormat（与首次扫描逻辑一致）
         String mime;
         try {
-            StorageAdapter adapter = storageAdapterRegistry.getAdapter("LOCAL");
+            StorageAdapter adapter = storageAdapterRegistry.getAdapter(StorageProviderType.LOCAL.name());
             mime = formatSniffer.probeMimeType(candidate, adapter);
         } catch (Exception e) {
             mime = null;
@@ -357,23 +369,28 @@ public class PipelineJobService {
     // ==================== 查询 ====================
 
     public Map<String, Object> getJobsPaged(int page, int size, String search, String status, String sort) {
-        var all = jobRepository.findAll();
-        var stream = all.stream();
-        if (search != null && !search.isBlank()) stream = stream.filter(j -> j.getName() != null && j.getName().contains(search));
-        if (status != null && !status.isBlank()) stream = stream.filter(j -> status.equals(j.getStatus()));
-        // sort: newest first
-        stream = stream.sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()));
-        var list = stream.toList();
-        int total = list.size();
-        int from = (page - 1) * size;
-        int to = Math.min(from + size, total);
-        var pageItems = from < total ? list.subList(from, to) : List.<PipelineJob>of();
-        return Map.of("items", pageItems, "total", total, "page", page, "size", size);
+        Specification<PipelineJob> spec = (root, query, cb) -> {
+            List<Predicate> predicates = new ArrayList<>();
+            if (search != null && !search.isBlank()) {
+                predicates.add(cb.like(root.get("name"), "%" + search + "%"));
+            }
+            if (status != null && !status.isBlank()) {
+                predicates.add(cb.equal(root.get("status"), status));
+            }
+            return predicates.isEmpty() ? null : cb.and(predicates.toArray(new Predicate[0]));
+        };
+
+        Sort sortObj = Sort.by(Sort.Direction.DESC, "createdAt");
+        int safePage = Math.max(page, 1);
+        Page<PipelineJob> pageResult = jobRepository.findAll(spec, PageRequest.of(safePage - 1, size, sortObj));
+
+        return Map.of("items", pageResult.getContent(), "total", pageResult.getTotalElements(),
+                "page", page, "size", size);
     }
 
     public Map<String, Object> getPendingCount() {
-        long failed = jobRepository.findAll().stream().filter(j -> "FAILED".equals(j.getStatus())).count();
-        long pending = jobRepository.findAll().stream().filter(j -> "PENDING".equals(j.getStatus()) || "QUEUED".equals(j.getStatus())).count();
+        long failed = jobRepository.countByStatus(PipelineTaskStatus.FAILED.name());
+        long pending = jobRepository.countByStatusIn(List.of(PipelineTaskStatus.PENDING.name(), PipelineTaskStatus.QUEUED.name()));
         return Map.of("failed", failed, "pending", pending, "total", failed + pending);
     }
 

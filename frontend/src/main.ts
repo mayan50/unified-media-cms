@@ -4,6 +4,7 @@ import { createVuetify } from 'vuetify'
 import 'vuetify/styles'
 import './assets/global-page-layout.css'
 import { aliases, mdi } from './icons'
+import i18n from './locales'
 import App from './App.vue'
 import router from './router'
 
@@ -79,6 +80,7 @@ const vuetify = createVuetify({
 const app = createApp(App)
 
 app.use(createPinia())
+app.use(i18n)
 app.use(router)
 app.use(vuetify)
 app.mount('#app')

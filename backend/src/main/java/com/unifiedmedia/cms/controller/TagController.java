@@ -25,24 +25,23 @@ public class TagController {
     }
 
     @PostMapping
-    public ResponseEntity<Tag> create(@RequestBody Map<String, String> body) {
+    public Tag create(@RequestBody Map<String, String> body) {
         String name = body.get("name");
-        if (name == null || name.isBlank()) return ResponseEntity.badRequest().build();
-        Tag t = Tag.builder().name(name.trim()).build();
-        return ResponseEntity.ok(tagRepository.save(t));
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("标签名不能为空");
+        return tagRepository.save(Tag.builder().name(name.trim()).build());
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Tag> update(@PathVariable UUID id, @RequestBody Map<String, String> body) {
-        Tag t = tagRepository.findById(id).orElseThrow();
+    public Tag update(@PathVariable UUID id, @RequestBody Map<String, String> body) {
+        Tag t = tagRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Tag not found: " + id));
         if (body.containsKey("name")) t.setName(body.get("name").trim());
-        return ResponseEntity.ok(tagRepository.save(t));
+        return tagRepository.save(t);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         if (assetRepository.existsByTagId(id)) {
-            return ResponseEntity.badRequest().build();
+            throw new IllegalStateException("该标签仍被资产引用，无法删除");
         }
         tagRepository.deleteById(id);
         return ResponseEntity.noContent().build();

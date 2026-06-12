@@ -3,6 +3,8 @@ package com.unifiedmedia.cms.pipeline.engine;
 import com.unifiedmedia.cms.entity.PipelineTask;
 import com.unifiedmedia.cms.entity.PipelineTaskNodeLog;
 import com.unifiedmedia.cms.pipeline.core.PipelineTaskContext;
+import com.unifiedmedia.cms.pipeline.core.PipelineTaskStatus;
+import com.unifiedmedia.cms.pipeline.core.ScrapeStatus;
 import com.unifiedmedia.cms.pipeline.payload.NodeExecutionResult;
 import com.unifiedmedia.cms.pipeline.payload.NodeLogEvent;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
@@ -37,18 +39,18 @@ public class PipelineTaskLogManager {
         String fp = PipelineTaskContext.getLocalPath(ctx);
         PipelineTask t = findOrCreateTask(jobId, fp);
         t.setAssetId(ctx.getAssetId());
-        t.setStatus("RUNNING");
+        t.setStatus(PipelineTaskStatus.RUNNING.name());
         taskRepository.save(t);
 
         String logOutput = "1   系统前置检查\n    [OK] " + message;
         PipelineTaskNodeLog nodeLog = PipelineTaskNodeLog.builder()
                 .taskId(t.getId()).nodeName("PreCheck").nodeLabel("系统前置检查")
-                .status("SUCCESS").startTime(java.time.LocalDateTime.now()).endTime(java.time.LocalDateTime.now())
+                .status(PipelineTaskStatus.SUCCESS.name()).startTime(java.time.LocalDateTime.now()).endTime(java.time.LocalDateTime.now())
                 .durationMs(0L).logOutput(logOutput).build();
         taskNodeLogRepository.save(nodeLog);
 
         var logEvent = new NodeLogEvent(t.getId(), jobId, nodeLog.getId(),
-                "PreCheck", "系统前置检查", "SUCCESS",
+                "PreCheck", "系统前置检查", PipelineTaskStatus.SUCCESS.name(),
                 nodeLog.getStartTime().toString(), nodeLog.getEndTime().toString(),
                 0L, logOutput, null);
         for (var listener : eventListeners) {
@@ -88,18 +90,22 @@ public class PipelineTaskLogManager {
                 listener.onTaskStatusChanged(t.getId(), jobId, t.getStatus(), t.getErrorMessage());
             }
         }
-        var last = results.get(results.size() - 1);
-        if ("SUCCESS".equals(last.status())) t.setLastCompletedNode(last.nodeName());
+        // 取最后一个 SUCCESS 状态的节点作为断点续跑的检查点
+        // （不能取最后一个 result，因为最后一个可能是 SKIPPED/FAILED）
+        results.stream()
+                .filter(r -> PipelineTaskStatus.SUCCESS.name().equals(r.status()))
+                .reduce((first, last2) -> last2)
+                .ifPresent(r -> t.setLastCompletedNode(r.nodeName()));
 
         // Determine task status
-        boolean hasFailed = results.stream().anyMatch(r -> "FAILED".equals(r.status()));
-        boolean hasArbitration = results.stream().anyMatch(r -> "PENDING_ARBITRATION".equals(r.status()));
+        boolean hasFailed = results.stream().anyMatch(r -> PipelineTaskStatus.FAILED.name().equals(r.status()));
+        boolean hasArbitration = results.stream().anyMatch(r -> PipelineTaskStatus.PENDING_ARBITRATION.name().equals(r.status()));
         if (hasFailed) {
-            t.setStatus("FAILED");
+            t.setStatus(PipelineTaskStatus.FAILED.name());
         } else if (hasArbitration) {
-            t.setStatus("PENDING_ARBITRATION");
+            t.setStatus(PipelineTaskStatus.PENDING_ARBITRATION.name());
         } else {
-            t.setStatus("SUCCESS");
+            t.setStatus(PipelineTaskStatus.SUCCESS.name());
         }
 
         // Aggregate scrapeStatus from results
@@ -116,30 +122,44 @@ public class PipelineTaskLogManager {
         taskRepository.save(t);
     }
 
-    /** 写最终状态 */
+    /** 写最终状态 — 仅当 Task 尚未标记为终态时才设为 SUCCESS */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void saveFinalStatus(UUID jobId, PipelineTaskContext ctx) {
         String fp = PipelineTaskContext.getLocalPath(ctx);
         if (fp == null) return;
         PipelineTask t = findOrCreateTask(jobId, fp);
         t.setAssetId(ctx.getAssetId());
-        t.setStatus("SUCCESS");
+        // 只有非终态（RUNNING/PENDING）才升级为 SUCCESS，
+        // 避免覆盖 saveNodeResults() 中已设置的 FAILED / PENDING_ARBITRATION
+        String currentStatus = t.getStatus();
+        if (currentStatus == null || PipelineTaskStatus.RUNNING.name().equals(currentStatus) || PipelineTaskStatus.PENDING.name().equals(currentStatus)) {
+            t.setStatus(PipelineTaskStatus.SUCCESS.name());
+        }
         taskRepository.save(t);
     }
 
-    /** 写失败日志 */
+    /** 写失败日志 — 同时将 Task 状态标记为 FAILED（避免僵尸 RUNNING 状态） */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void saveFailLog(UUID taskId, String errorMessage) {
-        // Task 已在 startLog 中创建，这里仅记录错误
         log.error("[PipelineTaskLogManager] PipelineTask {} failed: {}", taskId, errorMessage);
+        if (taskId == null) return;
+        taskRepository.findById(taskId).ifPresent(t -> {
+            t.setStatus(PipelineTaskStatus.FAILED.name());
+            t.setErrorMessage(errorMessage != null && errorMessage.length() > 2000
+                    ? errorMessage.substring(0, 2000) : errorMessage);
+            taskRepository.save(t);
+            for (var listener : eventListeners) {
+                listener.onTaskStatusChanged(t.getId(), t.getJobId(), t.getStatus(), t.getErrorMessage());
+            }
+        });
     }
 
     private PipelineTask findOrCreateTask(UUID jobId, String filePath) {
-        List<PipelineTask> tasks = taskRepository.findByJobIdOrderByCreatedAtAsc(jobId);
-        for (int i = tasks.size() - 1; i >= 0; i--) {
-            String taskFilePath = tasks.get(i).getFilePath();
-            if (filePath != null && filePath.equals(taskFilePath)) return tasks.get(i);
+        if (filePath == null) {
+            // filePath 为 null 时无法唯一标识 Task，与旧逻辑保持一致：始终创建新 Task
+            return PipelineTask.builder().jobId(jobId).filePath(filePath).build();
         }
-        return PipelineTask.builder().jobId(jobId).filePath(filePath).build();
+        return taskRepository.findByJobIdAndFilePath(jobId, filePath)
+                .orElseGet(() -> PipelineTask.builder().jobId(jobId).filePath(filePath).build());
     }
 }

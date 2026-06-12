@@ -52,6 +52,9 @@ public class StorageRoutingService {
     /** 紧急 GC 时间上限（毫秒） */
     private static final long EMERGENCY_GC_TIMEOUT_MS = 15_000;
 
+    /** Trash 文件待清理状态 */
+    private static final String TRASH_STATUS_PENDING = "PENDING";
+
     /**
      * 解析路由，返回目标存储节点和渲染后的相对路径。
      * 不做容量检查，仅做路由匹配。
@@ -176,7 +179,7 @@ public class StorageRoutingService {
      */
     private boolean tryEmergencyGc(StorageNode node, long neededBytes) {
         List<TrashFile> pendingTrash = trashFileRepository
-                .findByStorageNodeIdAndStatusOrderByFileSizeDesc(node.getId(), "PENDING");
+                .findByStorageNodeIdAndStatusOrderByFileSizeDesc(node.getId(), TRASH_STATUS_PENDING);
 
         if (pendingTrash.isEmpty()) {
             log.debug("[StorageRouting] No pending trash for node {}", node.getName());

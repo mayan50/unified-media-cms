@@ -1,46 +1,42 @@
-import { onUnmounted } from 'vue'
-import { Client } from '@stomp/stompjs'
+import { onBeforeUnmount } from 'vue'
+import { subscribe } from './useStompClient'
+import type { StorageMetrics } from '../api/types'
 
+/**
+ * 存储 WS 事件类型。
+ */
 export interface StorageWsEvent {
     type: 'storageStatsRefreshed' | 'storageStatChanged'
-    data?: any
+    data?: Array<{ nodeId: string; metrics: StorageMetrics }>
     reason?: string
     nodeId?: string
     taskId?: string
 }
 
+/**
+ * Storage WS composable — 基于 useStompClient 单例管理器。
+ *
+ * 用法不变：
+ *   const { connect, disconnect } = useStorageWs()
+ *   connect((event) => { ... })
+ *   disconnect()
+ */
 export function useStorageWs() {
-    let stompClient: Client | null = null
+    let unsub: (() => void) | null = null
 
     function connect(onEvent: (event: StorageWsEvent) => void) {
-        if (stompClient) stompClient.deactivate()
-
-        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-        stompClient = new Client({
-            brokerURL: proto + '//' + location.host + '/ws',
-            reconnectDelay: 3000,
-            onConnect: () => {
-                stompClient!.subscribe('/topic/storage/stats', (msg) => {
-                    try {
-                        const body = JSON.parse(msg.body) as StorageWsEvent
-                        onEvent(body)
-                    } catch (e) {
-                        console.warn('[WS-Storage] Failed to parse message', e)
-                    }
-                })
-            },
-        })
-        stompClient.activate()
+        disconnect()
+        unsub = subscribe('/topic/storage/stats', onEvent as (body: any) => void)
     }
 
     function disconnect() {
-        if (stompClient) {
-            stompClient.deactivate()
-            stompClient = null
+        if (unsub) {
+            unsub()
+            unsub = null
         }
     }
 
-    onUnmounted(() => disconnect())
+    onBeforeUnmount(() => disconnect())
 
     return { connect, disconnect }
 }

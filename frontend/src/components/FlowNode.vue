@@ -55,7 +55,7 @@ const summaryItems = computed(() => {
         <div v-for="item in summaryItems" :key="item.key" class="summary-badge">
           <span class="summary-label">{{ item.label }}:</span>
           <span v-if="item.configured" class="summary-value">{{ item.value }}</span>
-          <span v-else class="summary-placeholder">[未配置]</span>
+          <span v-else class="summary-placeholder">{{ t('template.nodeConfig') }}</span>
         </div>
       </div>
     </div>
@@ -143,7 +143,7 @@ const summaryItems = computed(() => {
 }
 
 .summary-label { color: rgb(var(--v-theme-secondary)); margin-right: 4px; }
-.summary-value { color: #7ba4f7; }
+.summary-value { color: var(--info); }
 .summary-placeholder { color: rgb(var(--v-theme-secondary)); font-style: italic; opacity: 0.5; }
 
 .handle {

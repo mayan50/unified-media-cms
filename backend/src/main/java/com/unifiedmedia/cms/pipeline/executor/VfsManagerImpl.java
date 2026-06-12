@@ -1,17 +1,28 @@
 package com.unifiedmedia.cms.pipeline.executor;
 
 import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.core.*;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.service.VfsUriResolverImpl;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import lombok.RequiredArgsConstructor;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import lombok.extern.slf4j.Slf4j;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.stereotype.Component;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 import java.io.*;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import java.nio.file.Files;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import java.nio.file.Path;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 /**
  * VfsManager 门面实现 — Node 读取已有 VFS 文件的唯一入口。
@@ -27,6 +38,12 @@ public class VfsManagerImpl implements VfsManager {
     private final VfsUriResolverImpl uriResolver;
     private final StorageAdapterRegistry adapterRegistry;
     private final StorageNodeRepository storageNodeRepository;
+
+    /** 复用 HttpClient 实例（线程安全，避免每次请求都新建） */
+    private static final java.net.http.HttpClient SHARED_HTTP_CLIENT = java.net.http.HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(30))
+            .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
+            .build();
 
     @Override
     public InputStream getAsStream(String sourceUri) {
@@ -59,7 +76,7 @@ public class VfsManagerImpl implements VfsManager {
         }
 
         // 本地文件：直接打开流
-        if ("LOCAL".equals(file.getProviderType()) && file.getLocalPath() != null) {
+        if (StorageProviderType.LOCAL.name().equals(file.getProviderType()) && file.getLocalPath() != null) {
             try {
                 return Files.newInputStream(Path.of(file.getLocalPath()));
             } catch (IOException e) {
@@ -86,7 +103,7 @@ public class VfsManagerImpl implements VfsManager {
         }
 
         // 本地文件：直接返回物理路径（零拷贝）
-        if ("LOCAL".equals(file.getProviderType()) && file.getLocalPath() != null) {
+        if (StorageProviderType.LOCAL.name().equals(file.getProviderType()) && file.getLocalPath() != null) {
             return new File(file.getLocalPath());
         }
 
@@ -118,16 +135,12 @@ public class VfsManagerImpl implements VfsManager {
     private InputStream openHttpStream(String url) {
         try {
             java.net.URI uri = java.net.URI.create(url);
-            java.net.http.HttpClient client = java.net.http.HttpClient.newBuilder()
-                    .connectTimeout(java.time.Duration.ofSeconds(30))
-                    .followRedirects(java.net.http.HttpClient.Redirect.NORMAL)
-                    .build();
             java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder()
                     .uri(uri)
                     .timeout(java.time.Duration.ofMinutes(10))
                     .GET()
                     .build();
-            java.net.http.HttpResponse<InputStream> response = client.send(
+            java.net.http.HttpResponse<InputStream> response = SHARED_HTTP_CLIENT.send(
                     request, java.net.http.HttpResponse.BodyHandlers.ofInputStream());
             if (response.statusCode() >= 400) {
                 throw new RuntimeException("HTTP 请求失败: " + response.statusCode());

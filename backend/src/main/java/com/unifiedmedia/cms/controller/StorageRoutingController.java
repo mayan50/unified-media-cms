@@ -121,5 +121,7 @@ public class StorageRoutingController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "存储节点不存在: " + routing.getPrimaryNode().getId());
         if (routing.getPathTemplate() == null || routing.getPathTemplate().isBlank())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "pathTemplate 不能为空");
+        if (routing.getPathTemplate().contains(".."))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "pathTemplate 不能包含路径遍历 (..)");
     }
 }

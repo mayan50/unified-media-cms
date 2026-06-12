@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   getAttachments, uploadAttachment, setAttachmentPrimary,
   deleteAttachment, updateAttachment, getAttachmentRoles, getLanguages
-} from '@/api/modules'
+} from '@/api/endpoints'
 import type { AssetAttachmentDTO, AttachmentRoleDTO } from '@/api/types'
 import { useToast } from '@/composables/useToast'
+import { AttachmentRole } from '@/constants/media'
+
+const { t } = useI18n()
 
 const { toast } = useToast()
 
@@ -32,14 +36,14 @@ const attachments = ref<AssetAttachmentDTO[]>([])
 const roles = ref<AttachmentRoleDTO[]>([])
 const languages = ref<{ code: string; name: string; shortName?: string }[]>([])
 const activeTab = ref('artwork')
-const selectedArtworkRole = ref('COVER')
+const selectedArtworkRole = ref(AttachmentRole.COVER)
 
 // ─── Tab definitions (derived from backend roles) ───
 const tabDefs = computed(() => {
   const tabs = [
-    { key: 'artwork', label: '视觉与美术', icon: 'mdi-palette' },
-    { key: 'subtitle_audio', label: '字幕与音轨', icon: 'mdi-subtitles' },
-    { key: 'docs_meta', label: '文档与元数据', icon: 'mdi-file-document' },
+    { key: 'artwork', label: computed(() => t('inspector.artwork')), icon: 'mdi-palette' },
+    { key: 'subtitle_audio', label: computed(() => t('inspector.subtitleAudio')), icon: 'mdi-subtitles' },
+    { key: 'docs_meta', label: computed(() => t('inspector.docsMeta')), icon: 'mdi-file-document' },
   ]
   return tabs
 })
@@ -76,13 +80,13 @@ async function fetchData() {
     ])
     attachments.value = attachRes.data || []
     roles.value = rolesRes.data || []
-    languages.value = (langsRes.data || []).map((l: any) => ({
+    languages.value = (langsRes.data || []).map(l => ({
       code: l.code,
       name: l.name,
       shortName: l.shortName
     }))
   } catch {
-    toast.error('加载附件数据失败')
+    toast.error(t('inspector.loadFailed'))
   } finally {
     loading.value = false
   }
@@ -106,11 +110,11 @@ async function onFileSelected(e: Event) {
   try {
     const lang = (activeTab.value === 'subtitle_audio') ? uploadLanguage.value : undefined
     await uploadAttachment(props.assetId, file, uploadingRole.value, lang)
-    toast.success('上传成功')
+    toast.success(t('toast.uploadSuccess'))
     await fetchData()
     emit('refreshed')
   } catch (err: any) {
-    toast.error('上传失败: ' + (err?.response?.data?.message || err.message))
+    toast.error(t('toast.uploadFailed') + ': ' + (err?.response?.data?.message || err.message))
   }
 }
 
@@ -118,11 +122,11 @@ async function onFileSelected(e: Event) {
 async function handleSetPrimary(item: AssetAttachmentDTO) {
   try {
     await setAttachmentPrimary(item.id)
-    toast.success('已设为主图')
+    toast.success(t('inspector.setAsPrimaryOk'))
     await fetchData()
     emit('refreshed')
   } catch (err: any) {
-    toast.error('设置失败: ' + (err?.response?.data?.message || err.message))
+    toast.error(t('inspector.setPrimaryFailed') + ': ' + (err?.response?.data?.message || err.message))
   }
 }
 
@@ -147,11 +151,11 @@ async function doDelete(item?: AssetAttachmentDTO) {
 
   try {
     await deleteAttachment(target.id)
-    toast.success('已删除')
+    toast.success(t('toast.deleted'))
     await fetchData()
     emit('refreshed')
   } catch (err: any) {
-    toast.error('删除失败: ' + (err?.response?.data?.message || err.message))
+    toast.error(t('toast.deleteFailed') + ': ' + (err?.response?.data?.message || err.message))
   }
 }
 
@@ -159,10 +163,10 @@ async function doDelete(item?: AssetAttachmentDTO) {
 async function handleLanguageChange(item: AssetAttachmentDTO, lang: string) {
   try {
     await updateAttachment(item.id, { language: lang })
-    toast.success('语种已更新')
+    toast.success(t('inspector.languageUpdated'))
     await fetchData()
   } catch (err: any) {
-    toast.error('更新失败: ' + (err?.response?.data?.message || err.message))
+    toast.error(t('toast.updateFailed') + ': ' + (err?.response?.data?.message || err.message))
   }
 }
 
@@ -188,7 +192,7 @@ function getFileExtension(fileName: string) {
 }
 
 function showComingSoon() {
-  toast.info('该功能正在疯狂开发中，敬请期待 ✨')
+  toast.info(t('inspector.featureWip'))
 }
 
 // ─── Init ───
@@ -207,9 +211,9 @@ watch(() => props.modelValue, (v) => {
       <!-- Header -->
       <v-card-title class="inspector-header">
         <v-icon icon="mdi-package-variant-closed" size="22" class="mr-2 text-amber" />
-        <span class="inspector-title">物料总管</span>
+        <span class="inspector-title">{{ t('assetDetail.materialManage') }}</span>
         <v-chip size="small" variant="tonal" color="amber" class="ml-3">
-          {{ attachments.length }} 个物料
+          {{ attachments.length }} {{ t('inspector.materials') }}
         </v-chip>
         <v-spacer />
         <v-btn icon="mdi-close" variant="text" density="compact" @click="visible = false" />
@@ -258,8 +262,8 @@ watch(() => props.modelValue, (v) => {
                 <!-- Upload slot -->
                 <div class="gallery-upload-slot" @click="triggerUpload(selectedArtworkRole)">
                   <v-icon icon="mdi-plus" size="36" color="amber" />
-                  <span>上传{{ getRoleLabel(selectedArtworkRole) }}</span>
-                  <span class="upload-hint">点击或拖拽</span>
+                  <span>{{ t('inspector.upload') }}{{ getRoleLabel(selectedArtworkRole) }}</span>
+                  <span class="upload-hint">{{ t('inspector.clickOrDrag') }}</span>
                 </div>
 
                 <!-- Existing items -->
@@ -267,12 +271,12 @@ watch(() => props.modelValue, (v) => {
                   <div class="gallery-preview">
                     <img v-if="item.proxyUrl" :src="item.proxyUrl" :alt="item.fileName" referrerpolicy="no-referrer"
                          @error="($event.target as HTMLImageElement).removeAttribute('src')" />
-                    <div v-if="item.isPrimary" class="primary-badge">主图</div>
+                    <div v-if="item.isPrimary" class="primary-badge">{{ t('inspector.primary') }}</div>
                     <div class="gallery-hover-overlay">
                       <v-btn v-if="!item.isPrimary" size="small" variant="tonal" color="amber"
-                             @click="handleSetPrimary(item)">设为主图</v-btn>
+                             @click="handleSetPrimary(item)">{{ t('assetDetail.setAsPrimary') }}</v-btn>
                       <v-btn size="small" variant="tonal" color="error"
-                             @click="confirmDelete(item)">删除</v-btn>
+                             @click="confirmDelete(item)">{{ t('common.delete') }}</v-btn>
                       <!-- 二期占坑：裁切 -->
                       <v-btn size="small" variant="tonal" icon="mdi-crop"
                              @click="showComingSoon" />
@@ -286,7 +290,7 @@ watch(() => props.modelValue, (v) => {
               </div>
 
               <div v-if="!currentArtworkAttachments.length && !loading" class="empty-hint">
-                暂无{{ getRoleLabel(selectedArtworkRole) }}，点击上方区域上传
+                {{ t('inspector.noItemsForRole', { role: getRoleLabel(selectedArtworkRole) }) }}
               </div>
             </div>
           </v-window-item>
@@ -297,11 +301,11 @@ watch(() => props.modelValue, (v) => {
               <!-- Upload bar -->
               <div class="upload-bar">
                 <v-select v-model="uploadLanguage" :items="languages" item-title="name" item-value="code"
-                          label="选择语种（可选）" density="compact" hide-details clearable
+                          :label="t('inspector.selectLanguageOptional')" density="compact" hide-details clearable
                           style="max-width: 200px" />
                 <v-btn color="amber" variant="tonal" prepend-icon="mdi-upload"
-                       @click="triggerUpload('SUBTITLE')">
-                  上传字幕/音轨
+                       @click="triggerUpload(AttachmentRole.SUBTITLE)">
+                  {{ t('inspector.uploadSubtitleAudio') }}
                 </v-btn>
               </div>
 
@@ -326,22 +330,22 @@ watch(() => props.modelValue, (v) => {
                   </div>
                   <div class="sub-audio-right">
                     <v-select :model-value="item.language || ''"
-                              :items="[{ code: '', name: '未设置' }, ...languages]"
+                              :items="[{ code: '', name: t('inspector.notSet') }, ...languages]"
                               item-title="name" item-value="code"
                               density="compact" hide-details
-                              placeholder="语种"
+:placeholder="t('assetDetail.language')"
                               style="max-width: 140px"
                               @update:model-value="(v: string) => handleLanguageChange(item, v)" />
                     <v-btn v-if="!item.isPrimary" size="small" variant="tonal" color="amber"
-                           @click="handleSetPrimary(item)">设为默认</v-btn>
-                    <v-chip v-else size="small" color="amber" variant="flat">默认</v-chip>
+                           @click="handleSetPrimary(item)">{{ t('inspector.setAsDefault') }}</v-btn>
+                    <v-chip v-else size="small" color="amber" variant="flat">{{ t('inspector.isDefault') }}</v-chip>
                     <v-btn size="small" variant="tonal" color="error" icon="mdi-delete"
                            @click="confirmDelete(item)" />
                   </div>
                 </div>
 
                 <div v-if="!attachments.filter(a => a.attachmentRole === r.role).length" class="empty-hint-sm">
-                  暂无{{ r.label }}
+                  {{ t('inspector.noItemsForRole', { role: r.label }) }}
                 </div>
               </div>
             </div>
@@ -354,7 +358,7 @@ watch(() => props.modelValue, (v) => {
               <div class="upload-bar">
                 <v-btn color="amber" variant="tonal" prepend-icon="mdi-upload"
                        @click="triggerUpload('NFO_META')">
-                  上传文档
+                  {{ t('inspector.uploadDoc') }}
                 </v-btn>
               </div>
 
@@ -376,11 +380,11 @@ watch(() => props.modelValue, (v) => {
                     <v-btn v-if="item.mimeType?.includes('xml') || item.fileName.endsWith('.nfo')"
                            size="small" variant="tonal" prepend-icon="mdi-eye"
                            @click="showComingSoon">
-                      预览
+                      {{ t('inspector.preview') }}
                     </v-btn>
                     <v-btn v-if="item.proxyUrl" size="small" variant="tonal" prepend-icon="mdi-download"
                            :href="item.proxyUrl" download>
-                      下载
+                      {{ t('common.download') }}
                     </v-btn>
                     <v-btn size="small" variant="tonal" color="error" icon="mdi-delete"
                            @click="confirmDelete(item)" />
@@ -388,7 +392,7 @@ watch(() => props.modelValue, (v) => {
                 </div>
 
                 <div v-if="!attachments.filter(a => a.attachmentRole === r.role).length" class="empty-hint-sm">
-                  暂无{{ r.label }}
+                  {{ t('inspector.noItemsForRole', { role: r.label }) }}
                 </div>
               </div>
             </div>
@@ -405,21 +409,21 @@ watch(() => props.modelValue, (v) => {
         <v-card class="delete-warn-card">
           <v-card-title class="text-error">
             <v-icon icon="mdi-alert-octagon-outline" size="22" class="mr-2" />
-            高危：确认删除
+            {{ t('assetDelete.dangerTitle') }}
           </v-card-title>
           <v-card-text>
             <template v-if="deleteTarget?.attachmentRole === 'NFO_META'">
-              <strong class="text-error">⚠️ 警告：</strong>删除 NFO 元数据文件可能导致第三方刮削器无法识别该资产，确认要删除
-              <strong>「{{ deleteTarget?.fileName }}」</strong>吗？
+              <strong class="text-error">⚠️ {{ t('inspector.nfoWarning') }}</strong>{{ t('inspector.nfoWarningMessage') }}
+              <strong>「{{ deleteTarget?.fileName }}」</strong>{{ t('inspector.confirmDeleteSuffix') }}
             </template>
             <template v-else>
-              确认删除 <strong>「{{ deleteTarget?.fileName }}」</strong>吗？此操作不可撤销。
+              {{ t('dialog.confirmDelete') }} <strong>「{{ deleteTarget?.fileName }}」</strong>{{ t('inspector.cannotUndo') }}
             </template>
           </v-card-text>
           <v-card-actions>
             <v-spacer />
-            <v-btn variant="text" @click="deleteConfirm = false">取消</v-btn>
-            <v-btn color="error" @click="doDelete()">确认删除</v-btn>
+            <v-btn variant="text" @click="deleteConfirm = false">{{ t('common.cancel') }}</v-btn>
+            <v-btn color="error" @click="doDelete()">{{ t('dialog.confirmDelete') }}</v-btn>
           </v-card-actions>
         </v-card>
       </v-dialog>
@@ -562,7 +566,7 @@ watch(() => props.modelValue, (v) => {
   top: 8px;
   left: 8px;
   background: rgb(var(--v-theme-primary));
-  color: #fff;
+  color: var(--text-primary);
   padding: 2px 8px;
   border-radius: 6px;
   font-size: 10px;

@@ -3,8 +3,7 @@ package com.unifiedmedia.cms.entity;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
-
-import java.util.UUID;
+import lombok.experimental.SuperBuilder;
 
 @Entity
 @Table(name = "storage_routings", uniqueConstraints = {
@@ -12,14 +11,11 @@ import java.util.UUID;
 })
 @Getter
 @Setter
-@Builder
+@EqualsAndHashCode(callSuper = true, exclude = "primaryNode")
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class StorageRouting {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+public class StorageRouting extends BaseEntity {
 
     /**
      * 资产大类，如 BOOK, VIDEO。支持统配符 ALL。

@@ -578,7 +578,7 @@ public void pushStorageStats() {
 - [x] 带中断检查的文件拷贝工具方法（`copyWithInterruptCheck`）
 - [x] 迁移执行器兼容 `asset_files`（通过 payload.targetTable 区分）
 - [x] 迁移范围选项实现（ALL / FILES_ONLY / ATTACHMENTS_ONLY / CATEGORY）
-- [ ] Pipeline 活跃任务防呆检查（需 PipelineTaskRepository 扩展）
+- [x] Pipeline 活跃任务防呆检查（通过 PipelineTaskRepository.countActiveTasksOnStorageNode 关联查询 asset_files/asset_attachments，活跃状态：PENDING/QUEUED/RUNNING/PENDING_ARBITRATION）
 - [x] 迁移完成后源文件入 trash_files 而非直接删除
 - [x] 任务即时触发（@Async）+ 定时兜底扫描
 

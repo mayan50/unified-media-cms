@@ -3,6 +3,7 @@ package com.unifiedmedia.cms.pipeline.storage;
 import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
 import com.unifiedmedia.cms.pipeline.core.StorageMetrics;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 
 import lombok.extern.slf4j.Slf4j;
@@ -24,12 +25,18 @@ import java.util.List;
 public class LocalStorageAdapter implements StorageAdapter {
 
     @Override
-    public String supports() { return "LOCAL"; }
+    public String supports() { return StorageProviderType.LOCAL.name(); }
 
     @Override
     public List<VfsFile> listFiles(StorageNode node, String targetPath) {
         Path root = resolveBasePath(node);
-        Path target = targetPath != null && !targetPath.isBlank() ? root.resolve(targetPath) : root;
+        // path="/" 或空白 → 列出 basePath 根目录
+        Path target;
+        if (targetPath == null || targetPath.isBlank() || "/".equals(targetPath)) {
+            target = root;
+        } else {
+            target = root.resolve(targetPath);
+        }
 
         if (!Files.exists(target)) return List.of();
 
@@ -71,7 +78,7 @@ public class LocalStorageAdapter implements StorageAdapter {
             String absPath = file.toRealPath().toString();
             return VfsFile.builder()
                     .storageNodeId(node.getId())
-                    .providerType("LOCAL")
+                    .providerType(StorageProviderType.LOCAL.name())
                     .remotePath(absPath)
                     .localPath(absPath)
                     .fileName(file.getFileName().toString())
@@ -84,7 +91,7 @@ public class LocalStorageAdapter implements StorageAdapter {
             String absPath = file.toAbsolutePath().toString();
             return VfsFile.builder()
                     .storageNodeId(node.getId())
-                    .providerType("LOCAL")
+                    .providerType(StorageProviderType.LOCAL.name())
                     .remotePath(absPath)
                     .localPath(absPath)
                     .fileName(file.getFileName().toString())

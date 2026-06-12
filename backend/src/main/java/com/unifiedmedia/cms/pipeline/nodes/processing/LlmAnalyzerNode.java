@@ -66,7 +66,7 @@ public class LlmAnalyzerNode extends BaseProcessingNode implements EntityDataOpe
             Object authorObj = result.get("author");
             List<String> authors = authorObj instanceof List<?> l ? l.stream().map(Object::toString).toList()
                     : List.of(s);
-            authors.forEach(a -> context.getAssetDraft().addCreator("作者", a));
+            authors.forEach(a -> context.getAssetDraft().addCreator(CreatorRole.AUTHOR, a));
         }
         if (result.containsKey("tags") && result.get("tags") instanceof List<?> tagList) {
             List<String> tags = tagList.stream().map(Object::toString).toList();
@@ -75,7 +75,7 @@ public class LlmAnalyzerNode extends BaseProcessingNode implements EntityDataOpe
         if (result.containsKey("summary") && result.get("summary") != null)
             context.getAssetDraft().setSummary((String) result.get("summary"));
         String aiTitle = context.getAssetDraft() != null ? context.getAssetDraft().getTitle() : null;
-        List<String> aiAuthorList = context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of());
+        List<String> aiAuthorList = context.getAssetDraft().getCurrentCreators().getOrDefault(CreatorRole.AUTHOR, List.of());
         String aiAuthor = (aiAuthorList != null && !aiAuthorList.isEmpty()) ? aiAuthorList.get(0) : null;
         List<String> aiTags = context.getPipelineList("tags", String.class);
         context.addLog(aiTitle != null ? "ok" : "warn",

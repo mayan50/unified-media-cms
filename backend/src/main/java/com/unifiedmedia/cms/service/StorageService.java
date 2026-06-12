@@ -1,32 +1,61 @@
 package com.unifiedmedia.cms.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
+
+import java.util.Locale;
 import com.unifiedmedia.cms.dto.PathProbeResult;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.entity.AssetAttachment;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.entity.AssetFile;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.entity.StorageRouting;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.core.StorageMetrics;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.repository.*;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import lombok.RequiredArgsConstructor;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import lombok.extern.slf4j.Slf4j;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.http.HttpStatus;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.stereotype.Service;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.transaction.annotation.Transactional;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.web.server.ResponseStatusException;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 import java.nio.file.Files;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import java.nio.file.Path;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import java.util.*;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import java.util.stream.Collectors;
+import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class StorageService {
+
+    /** 默认自动切换阈值：5 GB */
+    private static final long DEFAULT_AUTO_SWITCH_THRESHOLD = 5L * 1024 * 1024 * 1024;
+
+    /** Trash 文件待清理状态 */
+    private static final String TRASH_STATUS_PENDING = "PENDING";
 
     private final StorageNodeRepository storageNodeRepository;
     private final AssetFileRepository assetFileRepository;
@@ -51,13 +80,19 @@ public class StorageService {
     @Transactional
     public StorageNode createNode(String name, String providerType, Map<String, Object> connectionConfig,
                                    Boolean isReadonly, String basePath) {
+        // 校验 providerType 必须是合法枚举值
+        validateProviderType(providerType);
+
+        // 校验 connectionConfig 必填字段
+        validateConnectionConfig(providerType, connectionConfig);
+
         StorageNode node = StorageNode.builder()
                 .name(name)
                 .providerType(providerType)
-                .connectionConfig(serializeJson(connectionConfig))
+                .connectionConfig(serializeJson(connectionConfig != null ? connectionConfig : Map.of()))
                 .basePath(basePath)
                 .isReadonly(isReadonly != null ? isReadonly : false)
-                .autoSwitchThreshold(5368709120L) // 默认 5GB
+                .autoSwitchThreshold(DEFAULT_AUTO_SWITCH_THRESHOLD)
                 .build();
         return storageNodeRepository.save(node);
     }
@@ -81,7 +116,12 @@ public class StorageService {
 
         if (name != null) node.setName(name);
         if (providerType != null) node.setProviderType(providerType);
-        if (connectionConfig != null) node.setConnectionConfig(serializeJson(connectionConfig));
+        if (connectionConfig != null) {
+            // 校验新 config 必填字段（用最终 providerType 判断）
+            String finalProviderType = providerType != null ? providerType : node.getProviderType();
+            validateConnectionConfig(finalProviderType, connectionConfig);
+            node.setConnectionConfig(serializeJson(connectionConfig));
+        }
         if (isReadonly != null) node.setIsReadonly(isReadonly);
         if (autoSwitchThreshold != null) node.setAutoSwitchThreshold(autoSwitchThreshold);
         if (basePath != null) node.setBasePath(basePath);
@@ -113,7 +153,7 @@ public class StorageService {
                 .orElseThrow(() -> new IllegalArgumentException("Storage node not found: " + nodeId));
 
         // ① 目录物理探活（仅对 LOCAL 类型）
-        if ("LOCAL".equals(node.getProviderType())) {
+        if (StorageProviderType.LOCAL.name().equals(node.getProviderType())) {
             Path newPath = Path.of(newBasePath);
             if (!Files.exists(newPath)) {
                 return PathProbeResult.fail(newBasePath,
@@ -206,7 +246,7 @@ public class StorageService {
         }
 
         // 4. trash_files 有待清理文件？
-        long trashCount = trashFileRepository.countByStorageNodeIdAndStatus(id, "PENDING");
+        long trashCount = trashFileRepository.countByStorageNodeIdAndStatus(id, TRASH_STATUS_PENDING);
         if (trashCount > 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "无法删除：该节点有 " + trashCount + " 个待清理的垃圾文件。请等待垃圾文件清理完成。");
@@ -246,21 +286,7 @@ public class StorageService {
             stats.put("isReadonly", node.getIsReadonly());
             stats.put("isMaintaining", node.getIsMaintaining());
 
-            try {
-                StorageMetrics metrics = adapterRegistry.getAdapter(node.getProviderType())
-                        .getStorageMetrics(node);
-                stats.put("metrics", Map.of(
-                        "totalCapacity", metrics.totalCapacity(),
-                        "usedCapacity", metrics.usedCapacity(),
-                        "availableCapacity", metrics.availableCapacity()
-                ));
-            } catch (Exception e) {
-                stats.put("metrics", Map.of(
-                        "totalCapacity", 0L,
-                        "usedCapacity", 0L,
-                        "availableCapacity", 0L
-                ));
-            }
+            stats.put("metrics", getMetricsForNode(node));
 
             List<Object[]> fileStats = assetFileRepository.countByStorageNodeIdGroupByMediaType(node.getId());
             List<Map<String, Object>> categoryStats = new ArrayList<>();
@@ -284,8 +310,8 @@ public class StorageService {
             }
             stats.put("attachmentStats", attachmentStats);
 
-            long trashPendingCount = trashFileRepository.countByStorageNodeIdAndStatus(node.getId(), "PENDING");
-            long trashPendingSize = trashFileRepository.sumPendingSizeByNode(node.getId(), "PENDING");
+            long trashPendingCount = trashFileRepository.countByStorageNodeIdAndStatus(node.getId(), TRASH_STATUS_PENDING);
+            long trashPendingSize = trashFileRepository.sumPendingSizeByNode(node.getId(), TRASH_STATUS_PENDING);
             stats.put("trashPendingCount", trashPendingCount);
             stats.put("trashPendingSize", trashPendingSize);
 
@@ -301,24 +327,29 @@ public class StorageService {
         for (StorageNode node : nodes) {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("nodeId", node.getId().toString());
-            try {
-                StorageMetrics metrics = adapterRegistry.getAdapter(node.getProviderType())
-                        .getStorageMetrics(node);
-                entry.put("metrics", Map.of(
-                        "totalCapacity", metrics.totalCapacity(),
-                        "usedCapacity", metrics.usedCapacity(),
-                        "availableCapacity", metrics.availableCapacity()
-                ));
-            } catch (Exception e) {
-                entry.put("metrics", Map.of(
-                        "totalCapacity", 0L,
-                        "usedCapacity", 0L,
-                        "availableCapacity", 0L
-                ));
-            }
+            entry.put("metrics", getMetricsForNode(node));
             result.add(entry);
         }
         return result;
+    }
+
+    /** 获取单个节点的存储指标（失败时返回零值） */
+    private Map<String, Object> getMetricsForNode(StorageNode node) {
+        try {
+            StorageMetrics metrics = adapterRegistry.getAdapter(node.getProviderType())
+                    .getStorageMetrics(node);
+            return Map.of(
+                    "totalCapacity", metrics.totalCapacity(),
+                    "usedCapacity", metrics.usedCapacity(),
+                    "availableCapacity", metrics.availableCapacity()
+            );
+        } catch (Exception e) {
+            return Map.of(
+                    "totalCapacity", 0L,
+                    "usedCapacity", 0L,
+                    "availableCapacity", 0L
+            );
+        }
     }
 
     // ═══════════════════════════════════════
@@ -329,11 +360,14 @@ public class StorageService {
      * 根据存储类型确定抽样数量。
      */
     private int getProbeSampleSize(String providerType) {
-        return switch (providerType) {
-            case "LOCAL", "S3", "MINIO" -> 10;
-            case "WEBDAV" -> 5;
-            default -> 5;
-        };
+        // 已知的存储类型使用较大采样量
+        if (StorageProviderType.LOCAL.name().equals(providerType)
+                || StorageProviderType.S3.name().equals(providerType)
+                || StorageProviderType.MINIO.name().equals(providerType)) {
+            return 10;
+        }
+        if ("WEBDAV".equals(providerType)) return 5;
+        return 5;
     }
 
     /**
@@ -365,10 +399,55 @@ public class StorageService {
         return new ArrayList<>(paths);
     }
 
+    /**
+     * 校验 providerType 必须是合法枚举值。
+     */
+    private void validateProviderType(String providerType) {
+        if (providerType == null || providerType.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "providerType is required");
+        }
+        try {
+            StorageProviderType.valueOf(providerType.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Invalid providerType: '" + providerType + "'. Valid values: " +
+                    Arrays.stream(StorageProviderType.values()).map(StorageProviderType::name).toList());
+        }
+    }
+
+    /**
+     * 校验 connectionConfig 必填字段。
+     * S3/MinIO: bucket 必填
+     * WebDAV: url 必填
+     * LOCAL: 无必填字段
+     */
+    private void validateConnectionConfig(String providerType, Map<String, Object> config) {
+        if (config == null) config = Map.of();
+        String pt = providerType != null ? providerType.toUpperCase(Locale.ROOT) : "";
+
+        switch (pt) {
+            case "S3", "MINIO" -> {
+                String bucket = (String) config.get("bucket");
+                if (bucket == null || bucket.isBlank()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "S3/MinIO connectionConfig requires 'bucket'");
+                }
+            }
+            case "WEBDAV" -> {
+                String url = (String) config.get("url");
+                if (url == null || url.isBlank()) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "WebDAV connectionConfig requires 'url'");
+                }
+            }
+            default -> { /* LOCAL or unknown: no required fields */ }
+        }
+    }
+
     private String serializeJson(Object value) {
         if (value == null) return null;
         if (value instanceof String s) return s;
         try { return objectMapper.writeValueAsString(value); }
-        catch (Exception e) { return "{}"; }
+        catch (Exception e) { log.warn("Failed to serialize value to JSON: {}", e.getMessage()); return "{}"; }
     }
 }

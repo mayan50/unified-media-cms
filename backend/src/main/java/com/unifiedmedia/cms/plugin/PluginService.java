@@ -1,6 +1,6 @@
 package com.unifiedmedia.cms.plugin;
 
-import com.unifiedmedia.cms.dto.PluginInfoDto;
+import com.unifiedmedia.cms.dto.PluginInfoDTO;
 import com.unifiedmedia.cms.dto.PluginReloadResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,7 +17,7 @@ public class PluginService {
     private final Pf4jPluginManager pluginManager;
     private final NodeRegistry nodeRegistry;
 
-    public List<PluginInfoDto> listPlugins() {
+    public List<PluginInfoDTO> listPlugins() {
         Map<String, List<String>> pluginNodeMap = nodeRegistry.getPluginNodeMap();
         Map<String, Map<String, String>> metaMap = nodeRegistry.getPluginMetas();
 
@@ -25,7 +25,7 @@ public class PluginService {
             String pluginId = entry.getKey();
             List<String> nodeNames = entry.getValue();
 
-            PluginInfoDto dto = new PluginInfoDto();
+            PluginInfoDTO dto = new PluginInfoDTO();
             dto.setPluginId(pluginId);
             dto.setNodeCount(nodeNames.size());
             dto.setNodeNames(nodeNames);

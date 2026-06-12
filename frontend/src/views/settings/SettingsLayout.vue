@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 const menuItems = [
-  { key: 'storage', label: '存储节点', icon: 'mdi-server', path: '/settings/storage' },
-  { key: 'routing', label: '存储路由', icon: 'mdi-sitemap', path: '/settings/routing' },
-  { key: 'llm', label: 'AI 算力配置', icon: 'mdi-brain', path: '/settings/llm' },
-  { key: 'categories-tags', label: '分类与标签', icon: 'mdi-tag-multiple', path: '/settings/categories-tags' },
-  { key: 'plugins', label: '节点插件管理', icon: 'mdi-puzzle', path: '/settings/plugins' },
-  { key: 'ops', label: '运维任务', icon: 'mdi-wrench', path: '/settings/ops' },
+  { key: 'storage', label: () => t('settings.storage'), icon: 'mdi-server', path: '/settings/storage' },
+  { key: 'routing', label: () => t('settings.routing'), icon: 'mdi-sitemap', path: '/settings/routing' },
+  { key: 'llm', label: () => t('settings.aiConfig'), icon: 'mdi-brain', path: '/settings/llm' },
+  { key: 'categories-tags', label: () => t('settings.categoriesAndTags'), icon: 'mdi-tag-multiple', path: '/settings/categories-tags' },
+  { key: 'plugins', label: () => t('settings.pluginManagement'), icon: 'mdi-puzzle', path: '/settings/plugins' },
+  { key: 'ops', label: () => t('settings.opsJobs'), icon: 'mdi-wrench', path: '/settings/ops' },
 ]
 </script>
 
@@ -19,7 +21,7 @@ const menuItems = [
     <aside class="sl-sidebar">
       <div class="sl-sidebar-top">
         <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/')" />
-        <div class="sl-sidebar-title">系统设置</div>
+        <div class="sl-sidebar-title">{{ t('settings.title') }}</div>
       </div>
       <nav class="sl-nav">
         <v-btn
@@ -32,7 +34,7 @@ const menuItems = [
           @click="router.push(item.path)"
         >
           <v-icon :icon="item.icon" start />
-          {{ item.label }}
+          {{ item.label() }}
         </v-btn>
       </nav>
     </aside>

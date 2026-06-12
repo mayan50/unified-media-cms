@@ -6,8 +6,11 @@ import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Files;
+import java.util.Locale;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.Locale;
 
 /**
  * 策略共用工具 — 路径解析、文件名提取、VfsFile 构建、沙盒清理。
@@ -88,13 +91,13 @@ public final class VfsFileUtils {
      * @return 标准化文件名
      */
     public static String generateAttachmentFileName(String role, String ext) {
-        String roleLower = role != null ? role.toLowerCase() : "file";
-        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase();
+        String roleLower = role != null ? role.toLowerCase(Locale.ROOT) : "file";
+        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase(Locale.ROOT);
         // 补齐8位
         while (hex.length() < 6) hex = "0" + hex;
         String base = roleLower + "-" + hex;
         if (ext != null && !ext.isBlank()) {
-            return base + "." + ext.toLowerCase();
+            return base + "." + ext.toLowerCase(Locale.ROOT);
         }
         return base;
     }

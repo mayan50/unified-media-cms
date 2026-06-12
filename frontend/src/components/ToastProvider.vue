@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { useToast } from '../composables/useToast'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const { snackbars, removeSnackbar, confirmVisible, confirmTitle, confirmText, closeConfirm } = useToast()
 </script>
@@ -32,8 +35,8 @@ const { snackbars, removeSnackbar, confirmVisible, confirmTitle, confirmText, cl
         <v-card-text>{{ confirmText }}</v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="closeConfirm(false)">取消</v-btn>
-          <v-btn color="primary" @click="closeConfirm(true)">确定</v-btn>
+          <v-btn variant="text" @click="closeConfirm(false)">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="primary" @click="closeConfirm(true)">{{ t('common.confirm') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

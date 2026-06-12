@@ -35,6 +35,10 @@ public class AssetUpdateFullRequest {
     // ── Relations ──
     private List<String> tagIds;
     private List<String> categoryIds;
+    /** 按 name 匹配标签：已存在则关联，不存在则自动创建 */
+    private List<String> tagNames;
+    /** 按 name 匹配分类：已存在则关联，不存在则自动创建。格式: "分类名" 或 "分类名|mediaType" */
+    private List<String> categoryNames;
     private List<CreatorRef> creators;
     private List<ExternalIdRef> externalIds;
 

@@ -19,7 +19,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class AssetDetailResponse {
     private Asset asset;
-    private List<FileDetailDto> files;
+    private List<FileDetailDTO> files;
     private BookDetail bookDetail;
     private List<CreatorEntry> creators;
     private List<TagEntry> tags;
@@ -33,7 +33,7 @@ public class AssetDetailResponse {
     private String coverProxyUrl;
 
     @Data @NoArgsConstructor @AllArgsConstructor
-    public static class FileDetailDto {
+    public static class FileDetailDTO {
         private UUID id;
         private String fileName;
         private String remotePath;
@@ -42,11 +42,11 @@ public class AssetDetailResponse {
         private String mediaFormat;
         private String mediaCategory;
         private Map<String, Object> mediaDetails;
-        private StorageNodeBriefDto storageNode;
+        private StorageNodeBriefDTO storageNode;
     }
 
     @Data @NoArgsConstructor @AllArgsConstructor
-    public static class StorageNodeBriefDto {
+    public static class StorageNodeBriefDTO {
         private UUID id;
         private String name;
         private String providerType;

@@ -2,8 +2,7 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
-
-import java.util.UUID;
+import lombok.experimental.SuperBuilder;
 
 @Entity
 @Table(name = "asset_attachments", indexes = {
@@ -11,14 +10,11 @@ import java.util.UUID;
 })
 @Getter
 @Setter
-@Builder
+@EqualsAndHashCode(callSuper = true, exclude = {"asset", "storageNode"})
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AssetAttachment {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+public class AssetAttachment extends BaseEntity {
 
     /**
      * 所属资产。

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 // 编辑模板时隐藏侧边栏，给编辑器全宽空间
 const isEditing = computed(() => {
@@ -12,9 +14,9 @@ const isEditing = computed(() => {
 })
 
 const menuItems = [
-  { key: 'templates', label: '模板编排', icon: 'mdi-tools', path: '/workshop/templates' },
-  { key: 'jobs', label: '作业看板', icon: 'mdi-format-list-bulleted', path: '/workshop/pipeline/jobs' },
-  { key: 'tasks', label: '任务记录', icon: 'mdi-history', path: '/workshop/pipeline/tasks' },
+  { key: 'templates', label: () => t('workshop.templates'), icon: 'mdi-tools', path: '/workshop/templates' },
+  { key: 'jobs', label: () => t('workshop.jobs'), icon: 'mdi-format-list-bulleted', path: '/workshop/pipeline/jobs' },
+  { key: 'tasks', label: () => t('workshop.tasks'), icon: 'mdi-history', path: '/workshop/pipeline/tasks' },
 ]
 </script>
 
@@ -23,7 +25,7 @@ const menuItems = [
     <aside v-if="!isEditing" class="ws-sidebar">
       <div class="ws-sidebar-top">
         <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/')" />
-        <div class="ws-sidebar-title">生产车间</div>
+        <div class="ws-sidebar-title">{{ t('workshop.title') }}</div>
       </div>
 
       <nav class="ws-nav">
@@ -37,7 +39,7 @@ const menuItems = [
           @click="router.push(item.path)"
         >
           <v-icon :icon="item.icon" start />
-          {{ item.label }}
+          {{ item.label() }}
         </v-btn>
       </nav>
     </aside>

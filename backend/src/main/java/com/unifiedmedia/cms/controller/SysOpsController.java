@@ -2,6 +2,7 @@ package com.unifiedmedia.cms.controller;
 
 import com.unifiedmedia.cms.dto.SysOpsJobDTO;
 import com.unifiedmedia.cms.entity.SysOpsJob;
+import com.unifiedmedia.cms.pipeline.core.OpsJobStatus;
 import com.unifiedmedia.cms.entity.SysOpsTask;
 import com.unifiedmedia.cms.repository.SysOpsJobRepository;
 import com.unifiedmedia.cms.repository.SysOpsTaskRepository;
@@ -82,19 +83,19 @@ public class SysOpsController {
     @PostMapping("/jobs/{id}/pause")
     public Map<String, Object> pauseJob(@PathVariable UUID id) {
         sysOpsService.pauseJob(id);
-        return Map.of("id", id, "status", "PAUSED");
+        return Map.of("id", id, "status", OpsJobStatus.PAUSED.name());
     }
 
     @PostMapping("/jobs/{id}/resume")
     public Map<String, Object> resumeJob(@PathVariable UUID id) {
         sysOpsService.resumeJob(id);
-        return Map.of("id", id, "status", "RUNNING");
+        return Map.of("id", id, "status", OpsJobStatus.RUNNING.name());
     }
 
     @PostMapping("/jobs/{id}/cancel")
     public Map<String, Object> cancelJob(@PathVariable UUID id) {
         sysOpsService.cancelJob(id);
-        return Map.of("id", id, "status", "CANCELLED");
+        return Map.of("id", id, "status", OpsJobStatus.CANCELLED.name());
     }
 
     /**
@@ -121,7 +122,7 @@ public class SysOpsController {
     @PostMapping("/tasks/{id}/retry")
     public Map<String, Object> retryTask(@PathVariable UUID id) {
         sysOpsService.retryTask(id);
-        return Map.of("id", id, "status", "PENDING");
+        return Map.of("id", id, "status", OpsJobStatus.PENDING.name());
     }
 
     // ─── DTO 转换 ───

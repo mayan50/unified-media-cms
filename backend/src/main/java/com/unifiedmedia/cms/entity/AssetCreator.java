@@ -1,9 +1,10 @@
 package com.unifiedmedia.cms.entity;
 
+import com.unifiedmedia.cms.pipeline.core.CreatorRole;
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
@@ -11,14 +12,11 @@ import java.util.UUID;
     @UniqueConstraint(columnNames = {"asset_id", "creator_id", "role"})
 })
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class AssetCreator {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class AssetCreator extends BaseEntity {
 
     @Column(name = "asset_id", nullable = false)
     private UUID assetId;
@@ -26,16 +24,8 @@ public class AssetCreator {
     @Column(name = "creator_id", nullable = false)
     private UUID creatorId;
 
-    @Column(length = 50)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", length = 32, nullable = false)
     @Builder.Default
-    private String role = "作者";
-
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = java.time.LocalDateTime.now();
-    }
+    private CreatorRole role = CreatorRole.AUTHOR;
 }

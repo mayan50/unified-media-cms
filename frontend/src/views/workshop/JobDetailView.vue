@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { getJob, getJobTasks, startJob, stopJob, resetJob, deleteJob, retryTask } from '../../api/modules'
+import { getJob, getJobTasks, startJob, stopJob, resetJob, deleteJob, retryTask } from '../../api/endpoints'
 import { usePipelineWs, type WsEvent } from '@/composables/usePipelineWs'
+import { formatDate as formatDateUtil } from '../../utils/format'
+import { getTaskStatusConfig } from '@/constants/status'
+import type { PipelineJob, PipelineTask } from '../../api/types'
+
+const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const jobId = route.params.id as string
 
 const { connect: wsConnect } = usePipelineWs()
 
-const job = ref<any>(null)
-const tasks = ref<any[]>([])
+const job = ref<PipelineJob | null>(null)
+const tasks = ref<PipelineTask[]>([])
 const loading = ref(true)
 const actionLoading = ref('')
 const totalTasks = ref(0)
@@ -20,28 +26,18 @@ const searchQuery = ref('')
 const statusFilter = ref('')
 
 const statusList = [
-  { title: '全部', value: '' },
-  { title: '待执行', value: 'PENDING' },
-  { title: '执行中', value: 'RUNNING' },
-  { title: '成功', value: 'SUCCESS' },
-  { title: '失败', value: 'FAILED' },
-  { title: '跳过', value: 'SKIPPED' },
+  { title: computed(() => t('common.all')), value: '' },
+  { title: computed(() => t('workshop.taskStatusPending')), value: 'PENDING' },
+  { title: computed(() => t('workshop.taskStatusRunning')), value: 'RUNNING' },
+  { title: computed(() => t('workshop.taskStatusSuccess')), value: 'SUCCESS' },
+  { title: computed(() => t('workshop.taskStatusFailed')), value: 'FAILED' },
+  { title: computed(() => t('workshop.taskStatusSkipped')), value: 'SKIPPED' },
 ]
-
-const CFG: Record<string, { label: string; color: string }> = {
-  PENDING:  { label: '待执行', color: '#8e92a8' },
-  RUNNING:  { label: '执行中', color: '#5b8def' },
-  COMPLETED: { label: '已完成', color: '#3dd68c' },
-  FAILED:   { label: '失败', color: '#f06580' },
-  SUCCESS:  { label: '成功', color: '#3dd68c' },
-  SKIPPED:  { label: '跳过', color: '#8e92a8' },
-  PENDING_ARBITRATION: { label: '待裁决', color: '#f0a840' },
-}
-function sc(s: string) { return CFG[s] || { label: s, color: '#8e92a8' } }
+function sc(s: string) { return getTaskStatusConfig(s) }
 
 const nodeLabels = ref<Record<string, string>>({})
 function nodeLabel(name: string) { return nodeLabels.value[name] || name }
-function fmt(d: string) { if (!d) return '-'; return new Date(d).toLocaleString('zh-CN') }
+function fmt(d: string) { return formatDateUtil(d, 'full') }
 function fmtShort(d: string) {
   if (!d) return '-'
   return new Date(d).toLocaleString('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' })
@@ -100,19 +96,19 @@ async function doRetryTask(taskId: string) {
 function connectWs() {
   wsConnect(`/topic/job/${jobId}`, (event: WsEvent) => {
     if (event.type === 'nodeLog' && event.taskId) {
-      const t = tasks.value.find((x: any) => x.id === event.taskId)
+      const t = tasks.value.find(x => x.id === event.taskId)
       if (t) t.lastCompletedNode = event.data?.nodeLabel || event.data?.nodeName
     } else if (event.type === 'taskStatusChanged' && event.taskId) {
-      const t = tasks.value.find((x: any) => x.id === event.taskId)
+      const t = tasks.value.find(x => x.id === event.taskId)
       if (t) t.status = event.status
     } else if (event.type === 'jobStatusChanged') {
       if (job.value) job.value.status = event.status
     } else if (event.type === 'logsCleared' && event.taskId) {
-      const t = tasks.value.find((x: any) => x.id === event.taskId)
-      if (t) t.lastCompletedNode = '等待重试'
+      const task = tasks.value.find(x => x.id === event.taskId)
+      if (task) task.lastCompletedNode = t('workshop.waitingForRetry')
     } else if (event.type === 'scrapeStatusChanged' && event.taskId) {
-      const t = tasks.value.find((x: any) => x.id === event.taskId)
-      if (t) t.scrapeStatus = event.scrapeStatus
+      const task = tasks.value.find(x => x.id === event.taskId)
+      if (task) task.scrapeStatus = event.scrapeStatus
     }
   })
 }
@@ -128,7 +124,7 @@ onMounted(async () => { await loadData(); connectWs() })
       <!-- Top bar -->
       <div class="jd-top">
         <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/pipeline/jobs')" />
-        <span class="text-caption text-disabled ml-2">作业详情</span>
+        <span class="text-caption text-disabled ml-2">{{ t('workshop.jobDetail') }}</span>
       </div>
 
       <div class="jd-body">
@@ -136,13 +132,13 @@ onMounted(async () => { await loadData(); connectWs() })
         <div class="jd-left">
           <!-- Job Info -->
           <div class="jd-card">
-            <h2 class="jd-job-title">{{ job.name || '未命名作业' }}</h2>
+            <h2 class="jd-job-title">{{ job.name || t('workshop.untitledJob') }}</h2>
             <div class="jd-meta-row">
               <span class="jd-meta-label">ID</span>
               <code class="jd-meta-val">{{ jobId?.substring(0, 8) }}</code>
             </div>
             <div class="jd-meta-row">
-              <span class="jd-meta-label">创建时间</span>
+              <span class="jd-meta-label">{{ t('common.createdAt') }}</span>
               <span class="jd-meta-val">{{ fmt(job.createdAt) }}</span>
             </div>
 
@@ -166,43 +162,43 @@ onMounted(async () => { await loadData(); connectWs() })
 
           <!-- Stats Gauges -->
           <div class="jd-card">
-            <div class="jd-card-title">任务统计</div>
+            <div class="jd-card-title">{{ t('workshop.taskStats') }}</div>
             <div class="jd-gauges">
               <div class="jd-gauge">
                 <v-progress-circular :model-value="stats.scanned" :max="Math.max(totalTasks, 1)" size="64" width="6" color="grey" bg-color="rgba(255,255,255,.06)">
                   {{ stats.scanned }}
                 </v-progress-circular>
-                <span class="jd-gauge-label">扫描文件</span>
+                <span class="jd-gauge-label">{{ t('workshop.scannedFiles') }}</span>
               </div>
               <div class="jd-gauge">
                 <v-progress-circular :model-value="stats.running" :max="Math.max(totalTasks, 1)" size="64" width="6" color="warning" bg-color="rgba(255,255,255,.06)">
                   {{ stats.running }}
                 </v-progress-circular>
-                <span class="jd-gauge-label">处理中</span>
+                <span class="jd-gauge-label">{{ t('workshop.processing') }}</span>
               </div>
               <div class="jd-gauge">
                 <v-progress-circular :model-value="stats.success" :max="Math.max(totalTasks, 1)" size="64" width="6" color="success" bg-color="rgba(255,255,255,.06)">
                   {{ stats.success }}
                 </v-progress-circular>
-                <span class="jd-gauge-label">成功</span>
+                <span class="jd-gauge-label">{{ t('common.success') }}</span>
               </div>
               <div class="jd-gauge">
                 <v-progress-circular :model-value="stats.failed" :max="Math.max(totalTasks, 1)" size="64" width="6" color="error" bg-color="rgba(255,255,255,.06)">
                   {{ stats.failed }}
                 </v-progress-circular>
-                <span class="jd-gauge-label">失败</span>
+                <span class="jd-gauge-label">{{ t('common.failed') }}</span>
               </div>
             </div>
           </div>
 
           <!-- Properties -->
           <div class="jd-card">
-            <div class="jd-card-title">作业属性</div>
+            <div class="jd-card-title">{{ t('workshop.jobProperties') }}</div>
             <div class="jd-props">
-              <div class="jd-prop-row"><span class="jd-prop-k">输入路径</span><span class="jd-prop-v mono">{{ job.inputPathText || '-' }}</span></div>
-              <div class="jd-prop-row"><span class="jd-prop-k">输出路径</span><span class="jd-prop-v mono">{{ job.outputPathText || '-' }}</span></div>
-              <div class="jd-prop-row"><span class="jd-prop-k">开始时间</span><span class="jd-prop-v">{{ fmt(job.createdAt) }}</span></div>
-              <div class="jd-prop-row"><span class="jd-prop-k">更新时间</span><span class="jd-prop-v">{{ fmt(job.updatedAt) }}</span></div>
+              <div class="jd-prop-row"><span class="jd-prop-k">{{ t('workshop.inputDirectory') }}</span><span class="jd-prop-v mono">{{ job.inputPathText || '-' }}</span></div>
+              <div class="jd-prop-row"><span class="jd-prop-k">{{ t('workshop.outputDirectory') }}</span><span class="jd-prop-v mono">{{ job.outputPathText || '-' }}</span></div>
+              <div class="jd-prop-row"><span class="jd-prop-k">{{ t('workshop.startedAt') }}</span><span class="jd-prop-v">{{ fmt(job.createdAt) }}</span></div>
+              <div class="jd-prop-row"><span class="jd-prop-k">{{ t('common.updatedAt') }}</span><span class="jd-prop-v">{{ fmt(job.updatedAt) }}</span></div>
             </div>
           </div>
         </div>
@@ -212,11 +208,11 @@ onMounted(async () => { await loadData(); connectWs() })
           <!-- Filter Bar -->
           <div class="jd-card">
             <div class="jd-filter-bar">
-              <v-text-field v-model="searchQuery" label="搜索文件名" density="compact" hide-details clearable
+              <v-text-field v-model="searchQuery" :label="t('workshop.searchFileName')" density="compact" hide-details clearable
                 prepend-inner-icon="mdi-magnify" style="max-width: 260px" />
-              <v-select v-model="statusFilter" :items="statusList" label="状态" density="compact" hide-details style="max-width: 140px" />
+              <v-select v-model="statusFilter" :items="statusList" :label="t('common.status')" density="compact" hide-details style="max-width: 140px" />
               <v-spacer />
-              <span class="text-caption text-disabled">总计：{{ totalTasks }} 条任务</span>
+              <span class="text-caption text-disabled">{{ t('workshop.totalTasks', { count: totalTasks }) }}</span>
             </div>
           </div>
 
@@ -225,11 +221,11 @@ onMounted(async () => { await loadData(); connectWs() })
             <v-table density="compact" hover>
               <thead>
                 <tr>
-                  <th class="jd-th">状态</th>
-                  <th class="jd-th">文件名</th>
-                  <th class="jd-th">当前节点</th>
-                  <th class="jd-th">更新时间</th>
-                  <th class="jd-th" style="width:60px">操作</th>
+                  <th class="jd-th">{{ t('common.status') }}</th>
+                  <th class="jd-th">{{ t('assetDetail.fileName') }}</th>
+                  <th class="jd-th">{{ t('workshop.currentNode') }}</th>
+                  <th class="jd-th">{{ t('common.updatedAt') }}</th>
+                  <th class="jd-th" style="width:60px">{{ t('common.action') }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -243,7 +239,7 @@ onMounted(async () => { await loadData(); connectWs() })
                       {{ t.filePath?.split('/').pop() || t.filePath || '-' }}
                     </a>
                   </td>
-                  <td class="text-caption text-disabled">{{ nodeLabel(t.lastCompletedNode) || '未开始' }}</td>
+                  <td class="text-caption text-disabled">{{ nodeLabel(t.lastCompletedNode) || t('workshop.notStarted') }}</td>
                   <td class="text-caption text-disabled">{{ fmtShort(t.updatedAt) || fmtShort(t.createdAt) }}</td>
                   <td>
                     <v-btn v-if="t.status === 'PENDING_ARBITRATION'" icon="mdi-gavel" size="x-small" variant="text" color="warning"
@@ -256,7 +252,7 @@ onMounted(async () => { await loadData(); connectWs() })
                   </td>
                 </tr>
                 <tr v-if="!filteredTasks.length">
-                  <td colspan="5" class="text-center py-6 text-disabled">暂无任务</td>
+                  <td colspan="5" class="text-center py-6 text-disabled">{{ t('workshop.noTasks') }}</td>
                 </tr>
               </tbody>
             </v-table>
@@ -295,7 +291,7 @@ onMounted(async () => { await loadData(); connectWs() })
 /* Job info */
 .jd-job-title { font-size: 20px; font-weight: 700; margin: 0 0 12px; line-height: 1.3; }
 .jd-meta-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
-.jd-meta-label { color: #909399; min-width: 56px; }
+.jd-meta-label { color: var(--text-muted); min-width: 56px; }
 .jd-meta-val { color: rgb(var(--v-theme-secondary)); }
 .jd-meta-val.mono { font-family: 'JetBrains Mono', monospace; font-size: 11px; }
 .jd-error { font-size: 12px; color: rgb(var(--v-theme-error)); margin-top: 8px; padding: 6px 10px; background: rgba(var(--v-theme-error), 0.08); border-radius: 6px; word-break: break-all; }
@@ -304,12 +300,12 @@ onMounted(async () => { await loadData(); connectWs() })
 /* Stats gauges */
 .jd-gauges { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .jd-gauge { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.jd-gauge-label { font-size: 10px; color: #909399; }
+.jd-gauge-label { font-size: 10px; color: var(--text-muted); }
 
 /* Props */
 .jd-props { display: flex; flex-direction: column; gap: 6px; }
 .jd-prop-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; font-size: 12px; }
-.jd-prop-k { color: #909399; white-space: nowrap; }
+.jd-prop-k { color: var(--text-muted); white-space: nowrap; }
 .jd-prop-v { color: rgb(var(--v-theme-secondary)); text-align: right; word-break: break-all; }
 .jd-prop-v.mono { font-family: 'JetBrains Mono', monospace; font-size: 11px; }
 
@@ -317,7 +313,7 @@ onMounted(async () => { await loadData(); connectWs() })
 .jd-filter-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 
 /* Table */
-.jd-th { font-size: 11px; font-weight: 600; color: #909399; text-transform: uppercase; padding: 8px 10px !important; }
+.jd-th { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; padding: 8px 10px !important; }
 .jd-tr:hover { background: rgb(var(--v-theme-surface-variant)); }
 .jd-task-link { color: rgb(var(--v-theme-primary)); cursor: pointer; font-size: 13px; text-decoration: none; }
 .jd-task-link:hover { text-decoration: underline; }
@@ -326,6 +322,6 @@ onMounted(async () => { await loadData(); connectWs() })
 .jd-pagination { display: flex; justify-content: flex-end; margin-top: 12px; }
 
 /* Status badge */
-.stb { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: #fff; white-space: nowrap; }
-.stb.scrape-status { background: rgba(240,168,64,.2); color: #f0a840; font-size: 9px; margin-left: 4px; }
+.stb { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: var(--text-primary); white-space: nowrap; }
+.stb.scrape-status { background: rgba(240,168,64,.2); color: var(--warning); font-size: 9px; margin-left: 4px; }
 </style>

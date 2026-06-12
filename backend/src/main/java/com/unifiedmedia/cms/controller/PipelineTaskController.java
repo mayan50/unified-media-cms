@@ -55,6 +55,15 @@ public class PipelineTaskController {
 
     @PostMapping("/{taskId}/retry")
     public ResponseEntity<Map<String, Object>> retryTask(@PathVariable UUID taskId) {
+        // 同步校验 Task 存在性
+        PipelineTask task = taskService.getTask(taskId).orElse(null);
+        if (task == null) {
+            return ResponseEntity.status(404).body(Map.of("error", "Not Found", "message", "Task not found: " + taskId));
+        }
+        // 状态校验：只有 FAILED 的 Task 可以重试
+        if (!"FAILED".equals(task.getStatus())) {
+            return ResponseEntity.status(409).body(Map.of("error", "Conflict", "message", "Task cannot be retried in status: " + task.getStatus()));
+        }
         jobService.retryTask(taskId);
         return ResponseEntity.ok(Map.of("taskId", taskId, "status", "RETRYING"));
     }

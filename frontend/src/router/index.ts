@@ -15,7 +15,7 @@ const router = createRouter({
     },
     {
       path: '/settings',
-      component: () => import('../views/SettingsLayout.vue'),
+      component: () => import('../views/settings/SettingsLayout.vue'),
       redirect: '/settings/storage',
       children: [
         {
@@ -53,7 +53,7 @@ const router = createRouter({
     {
       path: '/workshop',
       name: 'Workshop',
-      component: () => import('../views/WorkshopLayout.vue'),
+      component: () => import('../views/workshop/WorkshopLayout.vue'),
       redirect: '/workshop/templates',
       children: [
         {

@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.List;
 
 @Data
-public class PluginInfoDto {
+public class PluginInfoDTO {
     private String pluginId;
     private int nodeCount;
     private List<String> nodeNames;

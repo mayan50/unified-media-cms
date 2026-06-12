@@ -33,8 +33,8 @@ public class AssetDraft {
     // ── 影子字段：写入意图 ──
     private Set<String> pendingTagNames = new HashSet<>();
     private Set<String> pendingCategoryNames = new HashSet<>();
-    /** Key = 角色（如"作者"、"译者"），Value = 名字列表 */
-    private Map<String, List<String>> pendingCreators = new HashMap<>();
+    /** Key = CreatorRole 枚举, Value = 名字列表 */
+    private Map<CreatorRole, List<String>> pendingCreators = new EnumMap<>(CreatorRole.class);
 
     /** 待落库的章节/音轨/标记点 */
     private List<ChapterInfo> pendingTracks = new ArrayList<>();
@@ -120,8 +120,8 @@ public class AssetDraft {
     // ── 快照字段：已持久化数据，供下游只读 ──
     private Set<String> currentTags = new HashSet<>();
     private Set<String> currentCategories = new HashSet<>();
-    /** Key=角色, Value=名字列表，回写自 asset_creators */
-    private Map<String, List<String>> currentCreators = new HashMap<>();
+    /** Key=CreatorRole 枚举, Value=名字列表，回写自 asset_creators */
+    private Map<CreatorRole, List<String>> currentCreators = new EnumMap<>(CreatorRole.class);
     /** 回写自 media_tracks */
     private List<ChapterInfo> currentTracks = new ArrayList<>();
     /** 回写自 media_reviews */
@@ -157,9 +157,9 @@ public class AssetDraft {
         if (name != null && !name.isBlank()) this.pendingCategoryNames.add(name.trim());
     }
 
-    public void addCreator(String role, String name) {
+    public void addCreator(CreatorRole role, String name) {
         if (role == null || name == null || name.isBlank()) return;
-        this.pendingCreators.computeIfAbsent(role.trim(), k -> new ArrayList<>()).add(name.trim());
+        this.pendingCreators.computeIfAbsent(role, k -> new ArrayList<>()).add(name.trim());
     }
 
     /** 添加章节/音轨到待落库列表，trackIndex 从当前 size+1 开始 */

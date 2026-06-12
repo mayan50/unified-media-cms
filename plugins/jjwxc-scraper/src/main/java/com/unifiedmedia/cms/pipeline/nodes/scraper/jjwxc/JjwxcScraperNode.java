@@ -20,7 +20,8 @@ import java.util.concurrent.ThreadLocalRandom;
 @Slf4j
 @Extension
 @NodeDef(name = "JjwxcScraperNode", label = "晋江刮削", icon = "📖",
-        type = NodeType.PROCESSING, description = "从晋江文学城自动补全小说元数据")
+        type = NodeType.PROCESSING, description = "从晋江文学城自动补全小说元数据",
+        category = NodeCategory.SCRAPER)
 public class JjwxcScraperNode extends BaseProcessingNode implements EntityDataOperator {
 
     public JjwxcScraperNode() {
@@ -64,7 +65,7 @@ public class JjwxcScraperNode extends BaseProcessingNode implements EntityDataOp
 
         // 搜索
         String title = cleanQuery(draft.getTitle());
-        String author = draft.getCurrentCreators().getOrDefault("作者", List.of())
+        String author = draft.getCurrentCreators().getOrDefault(CreatorRole.AUTHOR, List.of())
                 .stream().findFirst().orElse(null);
 
         log.info("[JjwxcScraperNode] Search: {} (author: {})", title, author);
@@ -124,7 +125,7 @@ public class JjwxcScraperNode extends BaseProcessingNode implements EntityDataOp
             draft.setTagline(detail.getOneLineSummary());
         }
         if (candidate.authors() != null && !candidate.authors().isEmpty()) {
-            draft.addCreator("作者", candidate.authors().get(0));
+            draft.addCreator(CreatorRole.AUTHOR, candidate.authors().get(0));
         }
         if (candidate.tags() != null) {
             for (String tag : candidate.tags()) {

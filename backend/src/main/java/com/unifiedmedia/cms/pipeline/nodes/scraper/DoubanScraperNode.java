@@ -11,13 +11,18 @@ import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 
 import java.net.SocketTimeoutException;
+import java.util.Locale;
 import java.net.URLEncoder;
+import java.util.Locale;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.*;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.Locale;
 
 @Slf4j
-@NodeDef(name = "DoubanScraperNode", label = "豆瓣刮削", icon = "🌐", type = NodeType.PROCESSING, description = "从豆瓣自动补全图书元数据和封面图")
+@NodeDef(name = "DoubanScraperNode", label = "豆瓣刮削", icon = "🌐", type = NodeType.PROCESSING, description = "从豆瓣自动补全图书元数据和封面图", category = NodeCategory.SCRAPER)
 public class DoubanScraperNode extends BaseProcessingNode implements EntityDataOperator {
 
     private static final String DOUBAN_SEARCH_URL = "https://search.douban.com/book/subject_search";
@@ -69,7 +74,7 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
         throw new ArbitrationRequiredException(getNodeName(),
                 "找到 " + candidates.size() + " 个候选结果: " + cleanTitle,
                 Map.of("aiSuggestion", Map.of("title", originalTitle,
-                        "author", context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of()).stream().findFirst().orElse(null)),
+                        "author", context.getAssetDraft().getCurrentCreators().getOrDefault(CreatorRole.AUTHOR, List.of()).stream().findFirst().orElse(null)),
                        "candidates", candidates));
     }
 
@@ -155,7 +160,7 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
      * 后缀由 HttpTransferStrategy 下载后通过 Tika 推断填入 relativePath。
      */
     private String generateCoverFileName() {
-        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase();
+        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase(Locale.ROOT);
         while (hex.length() < 6) hex = "0" + hex;
         return "cover-" + hex;
     }

@@ -1,26 +1,30 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
+import { useI18n } from 'vue-i18n'
 import {
   getOpsJobs, getStorageNodeStats, createStorageMigrationJob,
   pauseOpsJob, resumeOpsJob, cancelOpsJob, retryOpsTask, getStorageNodes
-} from '../../api/modules'
-import api from '../../api/index'
+} from '../../api/endpoints'
 import { useToast } from '../../composables/useToast'
-import type { StorageNodeStats } from '../../api/types'
+import type { StorageNodeStats, SysOpsJobDTO, SysOpsTaskDTO, StorageNode } from '../../api/types'
+import { getOpsJobColor, getOpsJobLabel, getOpsTaskColor, getOpsTaskLabel } from '@/constants/status'
+import { StorageProviderType } from '@/constants/media'
+
+const { t } = useI18n()
 
 const { toast } = useToast()
 
-const jobs = ref<any[]>([])
+const jobs = ref<SysOpsJobDTO[]>([])
 const stats = ref<StorageNodeStats[]>([])
-const nodes = ref<any[]>([])
+const nodes = ref<StorageNode[]>([])
 const loading = ref(false)
 const expandedNodeId = ref<string | null>(null)
 
 // ─── 任务弹框 ───
 const taskDialogVisible = ref(false)
 const taskDialogJobId = ref('')
-const taskDialogJob = ref<any>(null)
-const taskDialogTasks = ref<any[]>([])
+const taskDialogJob = ref<SysOpsJobDTO | null>(null)
+const taskDialogTasks = ref<SysOpsTaskDTO[]>([])
 const taskDialogLoading = ref(false)
 const taskPage = ref(1)
 const taskPageSize = 20
@@ -31,12 +35,12 @@ const migrateSourceNodeId = ref('')
 const migrateTargetNodeId = ref('')
 const migrateScope = ref('ALL')
 const migrateScopeOptions = [
-  { title: '全部', value: 'ALL' },
-  { title: '仅主文件', value: 'FILES_ONLY' },
-  { title: '仅附件', value: 'ATTACHMENTS_ONLY' },
-  { title: '按分类：BOOK', value: 'CATEGORY:BOOK' },
-  { title: '按分类：VIDEO', value: 'CATEGORY:VIDEO' },
-  { title: '按分类：COMIC', value: 'CATEGORY:COMIC' },
+  { title: computed(() => t('common.all')), value: 'ALL' },
+  { title: computed(() => t('settings.migrationRangeFiles')), value: 'FILES_ONLY' },
+  { title: computed(() => t('settings.migrationRangeAttachments')), value: 'ATTACHMENTS_ONLY' },
+  { title: computed(() => t('settings.migrationByCategory', { cat: 'BOOK' })), value: 'CATEGORY:BOOK' },
+  { title: computed(() => t('settings.migrationByCategory', { cat: 'VIDEO' })), value: 'CATEGORY:VIDEO' },
+  { title: computed(() => t('settings.migrationByCategory', { cat: 'COMIC' })), value: 'CATEGORY:COMIC' },
 ]
 const migrateValidation = ref<string | null>(null)
 const migrateLoading = ref(false)
@@ -91,41 +95,23 @@ function capacityColor(nodeId: string): string {
 }
 
 // ─── 节点关联的 Job ───
-function getJobsForNode(nodeId: string): any[] {
+function getJobsForNode(nodeId: string): SysOpsJobDTO[] {
   return jobs.value.filter(j => {
     if (!j.payload) return false
     return j.payload.sourceNodeId === nodeId || j.payload.targetNodeId === nodeId
   })
 }
 
-function getActiveJobForNode(nodeId: string): any | undefined {
+function getActiveJobForNode(nodeId: string): SysOpsJobDTO | undefined {
   return getJobsForNode(nodeId).find(j => ['PENDING', 'RUNNING', 'PAUSED'].includes(j.status))
 }
 
-// ─── 状态标签 ───
-function statusColor(s: string) {
-  const m: Record<string, string> = {
-    PENDING: 'grey', RUNNING: 'info', COMPLETED: 'success',
-    COMPLETED_WITH_ERRORS: 'warning', FAILED: 'error', PAUSED: 'warning', CANCELLED: 'grey'
-  }
-  return m[s] || 'grey'
-}
-function statusLabel(s: string) {
-  const m: Record<string, string> = {
-    PENDING: '等待中', RUNNING: '迁移中', COMPLETED: '已完成',
-    COMPLETED_WITH_ERRORS: '完成(有错误)', FAILED: '失败', PAUSED: '已暂停', CANCELLED: '已取消'
-  }
-  return m[s] || s
-}
-function taskStatusColor(s: string) {
-  const m: Record<string, string> = { PENDING: 'grey', RUNNING: 'info', COMPLETED: 'success', FAILED: 'error', CANCELLED: 'grey' }
-  return m[s] || 'grey'
-}
-function taskStatusLabel(s: string) {
-  const m: Record<string, string> = { PENDING: '等待', RUNNING: '执行中', COMPLETED: '完成', FAILED: '失败', CANCELLED: '已取消' }
-  return m[s] || s
-}
-function progressOf(job: any) {
+// ─── 状态标签（from constants/status）───
+function statusColor(s: string) { return getOpsJobColor(s) }
+function statusLabel(s: string) { return getOpsJobLabel(s) }
+function taskStatusColor(s: string) { return getOpsTaskColor(s) }
+function taskStatusLabel(s: string) { return getOpsTaskLabel(s) }
+function progressOf(job: SysOpsJobDTO) {
   const total = job.totalCount || 0
   const done = job.successCount || 0
   if (total === 0) return 0
@@ -167,16 +153,16 @@ function getTotalTaskPages() {
 
 // ─── Job 控制 ───
 async function doPause(id: string) {
-  try { await pauseOpsJob(id); toast.success('已暂停'); fetchJobs() } catch { toast.error('暂停失败') }
+  try { await pauseOpsJob(id); toast.success(t('settings.paused')); fetchJobs() } catch { toast.error(t('settings.pauseFailed')) }
 }
 async function doResume(id: string) {
-  try { await resumeOpsJob(id); toast.success('已恢复'); fetchJobs() } catch { toast.error('恢复失败') }
+  try { await resumeOpsJob(id); toast.success(t('settings.resumed')); fetchJobs() } catch { toast.error(t('settings.resumeFailed')) }
 }
 async function doCancel(id: string) {
-  try { await cancelOpsJob(id); toast.success('已取消'); fetchJobs() } catch { toast.error('取消失败') }
+  try { await cancelOpsJob(id); toast.success(t('settings.cancelled')); fetchJobs() } catch { toast.error(t('settings.cancelFailed')) }
 }
 async function doRetry(taskId: string) {
-  try { await retryOpsTask(taskId); toast.success('已重试'); loadTasks(); fetchJobs() } catch { toast.error('重试失败') }
+  try { await retryOpsTask(taskId); toast.success(t('workshop.retrySuccess')); loadTasks(); fetchJobs() } catch { toast.error(t('workshop.retryFailed')) }
 }
 
 // ─── 迁移弹框 ───
@@ -190,16 +176,16 @@ function openMigrateDialog(sourceNodeId: string) {
 
 function validateMigration() {
   if (!migrateSourceNodeId.value || !migrateTargetNodeId.value) {
-    migrateValidation.value = '请选择目标节点'
+    migrateValidation.value = t('settings.selectTargetNode')
     return false
   }
   if (migrateSourceNodeId.value === migrateTargetNodeId.value) {
-    migrateValidation.value = '源节点和目标节点不能相同'
+    migrateValidation.value = t('settings.sourceTargetSame')
     return false
   }
   const target = stats.value.find(s => s.nodeId === migrateTargetNodeId.value)
   if (target && target.metrics && target.metrics.availableCapacity < 1024) {
-    migrateValidation.value = '目标节点可用空间不足'
+    migrateValidation.value = t('settings.targetInsufficientSpace')
     return false
   }
   migrateValidation.value = null
@@ -211,12 +197,12 @@ async function doMigrate() {
   migrateLoading.value = true
   try {
     await createStorageMigrationJob(migrateSourceNodeId.value, migrateTargetNodeId.value, migrateScope.value)
-    toast.success('迁移任务已创建')
+    toast.success(t('settings.migrationCreated'))
     migrateDialogVisible.value = false
     fetchJobs()
     fetchStats()
   } catch (e: any) {
-    const msg = e?.response?.data?.message || '创建迁移任务失败'
+    const msg = e?.response?.data?.message || t('toast.createFailed')
     toast.error(msg)
   } finally { migrateLoading.value = false }
 }
@@ -225,7 +211,7 @@ const targetNodeOptions = computed(() => {
   return nodes.value.filter(n => n.id !== migrateSourceNodeId.value && !n.isReadonly && !n.isMaintaining)
 })
 
-function getTargetName(job: any): string {
+function getTargetName(job: SysOpsJobDTO): string {
   if (!job.payload?.targetNodeId) return '-'
   return getNodeName(job.payload.targetNodeId)
 }
@@ -234,21 +220,21 @@ function getTargetName(job: any): string {
 function totalFileCount(nodeId: string): number {
   const s = getNodeStats(nodeId)
   if (!s) return 0
-  return (s.categoryStats?.reduce((sum: number, c: any) => sum + c.fileCount, 0) || 0)
-    + (s.attachmentStats?.reduce((sum: number, c: any) => sum + c.count, 0) || 0)
+  return (s.categoryStats?.reduce((sum, c) => sum + c.fileCount, 0) || 0)
+    + (s.attachmentStats?.reduce((sum, c) => sum + c.count, 0) || 0)
 }
 function totalDataSize(nodeId: string): number {
   const s = getNodeStats(nodeId)
   if (!s) return 0
-  return (s.categoryStats?.reduce((sum: number, c: any) => sum + c.totalSize, 0) || 0)
-    + (s.attachmentStats?.reduce((sum: number, c: any) => sum + c.totalSize, 0) || 0)
+  return (s.categoryStats?.reduce((sum, c) => sum + c.totalSize, 0) || 0)
+    + (s.attachmentStats?.reduce((sum, c) => sum + c.totalSize, 0) || 0)
 }
 </script>
 
 <template>
   <div class="page-view">
     <div class="page-toolbar">
-      <h3>数据与调度</h3>
+      <h3>{{ t('settings.ops') }}</h3>
       <div class="page-toolbar-right">
         <v-btn variant="tonal" size="small" icon="mdi-refresh" @click="fetchJobs(); fetchStats()" :loading="loading" />
       </div>
@@ -263,16 +249,16 @@ function totalDataSize(nodeId: string): number {
         <!-- 节点头部 -->
         <div class="ops-node-top" @click="toggleNode(n.id)">
           <div class="ops-node-info">
-            <v-icon :color="n.providerType === 'LOCAL' ? 'primary' : 'warning'" size="20">
-              {{ n.providerType === 'LOCAL' ? 'mdi-harddisk' : 'mdi-cloud-outline' }}
+            <v-icon :color="n.providerType === StorageProviderType.LOCAL ? 'primary' : 'warning'" size="20">
+              {{ n.providerType === StorageProviderType.LOCAL ? 'mdi-harddisk' : 'mdi-cloud-outline' }}
             </v-icon>
             <div>
               <div class="ops-node-name">{{ n.name }}</div>
               <div class="ops-node-sub">
-                <v-chip v-if="n.isMaintaining" size="x-small" color="warning" variant="tonal">维护中</v-chip>
-                <v-chip v-if="n.isReadonly" size="x-small" color="grey" variant="tonal">只读</v-chip>
+                <v-chip v-if="n.isMaintaining" size="x-small" color="warning" variant="tonal">{{ t('settings.maintaining') }}</v-chip>
+                <v-chip v-if="n.isReadonly" size="x-small" color="grey" variant="tonal">{{ t('common.readonly') }}</v-chip>
                 <span class="ops-node-size" v-if="totalFileCount(n.id) > 0">
-                  {{ totalFileCount(n.id) }} 文件 · {{ formatBytes(totalDataSize(n.id)) }}
+                  {{ totalFileCount(n.id) }} {{ t('settings.files') }} · {{ formatBytes(totalDataSize(n.id)) }}
                 </span>
               </div>
             </div>
@@ -283,14 +269,14 @@ function totalDataSize(nodeId: string): number {
         <!-- 容量条 -->
         <div v-if="getNodeStats(n.id)?.metrics" class="ops-capacity">
           <div class="ops-capacity-header">
-            <span class="ops-capacity-label">容量</span>
+            <span class="ops-capacity-label">{{ t('settings.storageCapacity') }}</span>
             <span class="ops-capacity-value">
               {{ formatBytes(getNodeStats(n.id)!.metrics.usedCapacity) }} / {{ formatBytes(getNodeStats(n.id)!.metrics.totalCapacity) }}
             </span>
           </div>
           <v-progress-linear :model-value="capacityPercent(n.id)" :color="capacityColor(n.id)" height="6" rounded />
           <div class="ops-capacity-footer">
-            <span>可用 {{ formatBytes(getNodeStats(n.id)!.metrics.availableCapacity) }}</span>
+            <span>{{ t('settings.available') }} {{ formatBytes(getNodeStats(n.id)!.metrics.availableCapacity) }}</span>
             <span>{{ capacityPercent(n.id) }}%</span>
           </div>
         </div>
@@ -300,7 +286,7 @@ function totalDataSize(nodeId: string): number {
           <div class="ops-active-header">
             <span class="ops-active-label">
               <v-icon icon="mdi-swap-horizontal" size="14" color="info" class="mr-1" />
-              迁移至 {{ getTargetName(getActiveJobForNode(n.id)) }}
+              {{ t('settings.migrateTo') }} {{ getTargetName(getActiveJobForNode(n.id)) }}
             </span>
             <v-chip size="x-small" :color="statusColor(getActiveJobForNode(n.id).status)" variant="tonal">
               {{ statusLabel(getActiveJobForNode(n.id).status) }}
@@ -312,11 +298,11 @@ function totalDataSize(nodeId: string): number {
             <span>{{ getActiveJobForNode(n.id).successCount || 0 }} / {{ getActiveJobForNode(n.id).totalCount || 0 }}</span>
             <div class="ops-active-controls">
               <v-btn v-if="getActiveJobForNode(n.id).status === 'RUNNING'" size="x-small" variant="tonal" color="warning"
-                prepend-icon="mdi-pause" @click.stop="doPause(getActiveJobForNode(n.id).id)">暂停</v-btn>
+                prepend-icon="mdi-pause" @click.stop="doPause(getActiveJobForNode(n.id).id)">{{ t('workshop.stopJob') }}</v-btn>
               <v-btn v-if="getActiveJobForNode(n.id).status === 'PAUSED'" size="x-small" variant="tonal" color="primary"
-                prepend-icon="mdi-play" @click.stop="doResume(getActiveJobForNode(n.id).id)">恢复</v-btn>
+                prepend-icon="mdi-play" @click.stop="doResume(getActiveJobForNode(n.id).id)">{{ t('settings.resume') }}</v-btn>
               <v-btn size="x-small" variant="tonal" color="error"
-                prepend-icon="mdi-stop" @click.stop="doCancel(getActiveJobForNode(n.id).id)">取消</v-btn>
+                prepend-icon="mdi-stop" @click.stop="doCancel(getActiveJobForNode(n.id).id)">{{ t('common.cancel') }}</v-btn>
             </div>
           </div>
         </div>
@@ -326,34 +312,34 @@ function totalDataSize(nodeId: string): number {
 
           <!-- 数据分布统计 -->
           <div v-if="getNodeStats(n.id)" class="ops-stats-section">
-            <div class="ops-section-label">数据分布</div>
+            <div class="ops-section-label">{{ t('settings.dataDistribution') }}</div>
             <div class="ops-stats-grid">
               <div v-for="c in getNodeStats(n.id)!.categoryStats" :key="'f-'+c.mediaType" class="ops-stat-item">
                 <span class="ops-stat-cat">{{ c.mediaType }}</span>
-                <span class="ops-stat-val">{{ c.fileCount }} 文件 · {{ formatBytes(c.totalSize) }}</span>
+                <span class="ops-stat-val">{{ c.fileCount }} {{ t('settings.files') }} · {{ formatBytes(c.totalSize) }}</span>
               </div>
               <div v-for="a in getNodeStats(n.id)!.attachmentStats" :key="'a-'+a.role" class="ops-stat-item">
                 <span class="ops-stat-cat">{{ a.role }}</span>
-                <span class="ops-stat-val">{{ a.count }} 个 · {{ formatBytes(a.totalSize) }}</span>
+                <span class="ops-stat-val">{{ a.count }} {{ t('settings.items') }} · {{ formatBytes(a.totalSize) }}</span>
               </div>
               <div v-if="getNodeStats(n.id)!.trashPendingCount > 0" class="ops-stat-item ops-stat-trash">
-                <span class="ops-stat-cat">待清理</span>
-                <span class="ops-stat-val">{{ getNodeStats(n.id)!.trashPendingCount }} 个 · {{ formatBytes(getNodeStats(n.id)!.trashPendingSize) }}</span>
+                <span class="ops-stat-cat">{{ t('settings.trashPending') }}</span>
+                <span class="ops-stat-val">{{ getNodeStats(n.id)!.trashPendingCount }} {{ t('settings.items') }} · {{ formatBytes(getNodeStats(n.id)!.trashPendingSize) }}</span>
               </div>
             </div>
             <div v-if="!getNodeStats(n.id)!.categoryStats?.length && !getNodeStats(n.id)!.attachmentStats?.length"
-              class="ops-stat-empty">暂无数据</div>
+              class="ops-stat-empty">{{ t('common.noData') }}</div>
           </div>
 
           <!-- 操作按钮 -->
           <div class="ops-actions-bar">
             <v-btn v-if="!n.isReadonly && !n.isMaintaining" color="primary" size="small" variant="tonal"
-              prepend-icon="mdi-swap-horizontal" @click="openMigrateDialog(n.id)">发起迁移</v-btn>
+              prepend-icon="mdi-swap-horizontal" @click="openMigrateDialog(n.id)">{{ t('settings.startMigration') }}</v-btn>
           </div>
 
           <!-- 历史 Job 列表 -->
           <div v-if="getJobsForNode(n.id).length" class="ops-jobs-section">
-            <div class="ops-section-label">迁移记录</div>
+            <div class="ops-section-label">{{ t('settings.migrationRecords') }}</div>
             <div v-for="job in getJobsForNode(n.id)" :key="job.id" class="ops-job-item">
               <div class="ops-job-info">
                 <v-icon :color="statusColor(job.status)" size="16"
@@ -363,7 +349,7 @@ function totalDataSize(nodeId: string): number {
                 <span class="ops-job-progress">{{ job.successCount || 0 }}/{{ job.totalCount || 0 }}</span>
               </div>
               <v-btn size="x-small" variant="tonal" color="primary" prepend-icon="mdi-format-list-bulleted"
-                @click.stop="openTaskDialog(job.id)">查看任务</v-btn>
+                @click.stop="openTaskDialog(job.id)">{{ t('settings.viewTasks') }}</v-btn>
             </div>
           </div>
         </div>
@@ -371,28 +357,28 @@ function totalDataSize(nodeId: string): number {
 
       <div v-if="!nodes.length && !loading" class="ops-empty">
         <v-icon icon="mdi-harddisk-off" size="48" color="grey" />
-        <div class="text-caption text-disabled mt-2">暂无存储节点</div>
+        <div class="text-caption text-disabled mt-2">{{ t('settings.noStorageNodes') }}</div>
       </div>
     </div>
 
     <!-- ═══ 迁移弹框 ═══ -->
     <v-dialog v-model="migrateDialogVisible" max-width="480" persistent>
       <v-card>
-        <v-card-title>发起存储迁移</v-card-title>
+        <v-card-title>{{ t('settings.startMigration') }}</v-card-title>
         <v-card-text>
           <div class="mb-3 text-body-2 text-secondary">
-            源节点：<strong>{{ getNodeName(migrateSourceNodeId) }}</strong>
+            {{ t('settings.migrationSource') }}：<strong>{{ getNodeName(migrateSourceNodeId) }}</strong>
           </div>
           <v-select v-model="migrateTargetNodeId" :items="targetNodeOptions" item-title="name" item-value="id"
-            label="目标节点" density="compact" variant="outlined" class="mb-3" />
+            :label="t('settings.targetNode')" density="compact" variant="outlined" class="mb-3" />
           <v-select v-model="migrateScope" :items="migrateScopeOptions" item-title="title" item-value="value"
-            label="迁移范围" density="compact" variant="outlined" class="mb-3" />
+            :label="t('settings.migrationRange')" density="compact" variant="outlined" class="mb-3" />
           <div v-if="migrateValidation" class="text-error text-caption mb-2">{{ migrateValidation }}</div>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="migrateDialogVisible = false">取消</v-btn>
-          <v-btn color="primary" @click="doMigrate" :loading="migrateLoading" :disabled="!migrateTargetNodeId">开始迁移</v-btn>
+          <v-btn variant="text" @click="migrateDialogVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="primary" @click="doMigrate" :loading="migrateLoading" :disabled="!migrateTargetNodeId">{{ t('settings.startMigration') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -402,13 +388,13 @@ function totalDataSize(nodeId: string): number {
       <v-card>
         <v-card-title>
           <div class="ops-task-dialog-title">
-            <span>任务列表</span>
+            <span>{{ t('nav.tasks') }}</span>
             <v-chip v-if="taskDialogJob" size="small" :color="statusColor(taskDialogJob.status)" variant="tonal">
               {{ statusLabel(taskDialogJob.status) }}
             </v-chip>
           </div>
           <div v-if="taskDialogJob" class="ops-task-dialog-sub">
-            迁移至 {{ getTargetName(taskDialogJob) }} · {{ taskDialogJob.successCount || 0 }}/{{ taskDialogJob.totalCount || 0 }}
+            {{ t('settings.migrateTo') }} {{ getTargetName(taskDialogJob) }} · {{ taskDialogJob.successCount || 0 }}/{{ taskDialogJob.totalCount || 0 }}
           </div>
         </v-card-title>
         <v-card-text>
@@ -422,7 +408,7 @@ function totalDataSize(nodeId: string): number {
             </div>
             <div class="ops-task-right">
               <span class="ops-task-status">{{ taskStatusLabel(task.status) }}</span>
-              <v-btn v-if="task.status === 'FAILED'" size="x-small" variant="tonal" color="warning" @click="doRetry(task.id)">重试</v-btn>
+              <v-btn v-if="task.status === 'FAILED'" size="x-small" variant="tonal" color="warning" @click="doRetry(task.id)">{{ t('workshop.retryJob') }}</v-btn>
               <v-tooltip v-if="task.errorMessage" :text="task.errorMessage" location="bottom">
                 <template #activator="{ props }">
                   <v-icon icon="mdi-information-outline" size="14" color="error" v-bind="props" />
@@ -431,16 +417,16 @@ function totalDataSize(nodeId: string): number {
             </div>
           </div>
 
-          <div v-if="!taskDialogTasks.length && !taskDialogLoading" class="ops-task-empty">暂无子任务</div>
+          <div v-if="!taskDialogTasks.length && !taskDialogLoading" class="ops-task-empty">{{ t('settings.noSubTasks') }}</div>
         </v-card-text>
         <v-card-actions>
           <div class="ops-task-pagination">
-            <v-btn size="x-small" variant="tonal" :disabled="taskPage <= 1" @click="taskPage--">上一页</v-btn>
+            <v-btn size="x-small" variant="tonal" :disabled="taskPage <= 1" @click="taskPage--">{{ t('common.prev') }}</v-btn>
             <span class="ops-task-page">{{ taskPage }} / {{ getTotalTaskPages() || 1 }}</span>
-            <v-btn size="x-small" variant="tonal" :disabled="taskPage >= getTotalTaskPages()" @click="taskPage++">下一页</v-btn>
+            <v-btn size="x-small" variant="tonal" :disabled="taskPage >= getTotalTaskPages()" @click="taskPage++">{{ t('common.next') }}</v-btn>
           </div>
           <v-spacer />
-          <v-btn variant="text" @click="taskDialogVisible = false">关闭</v-btn>
+          <v-btn variant="text" @click="taskDialogVisible = false">{{ t('common.close') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

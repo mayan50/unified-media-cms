@@ -2,9 +2,9 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 /**
  * 垃圾桶文件表 — 异步 GC 机制。
@@ -18,14 +18,11 @@ import java.util.UUID;
 })
 @Getter
 @Setter
-@Builder
+@EqualsAndHashCode(callSuper = true, exclude = "storageNode")
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class TrashFile {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+public class TrashFile extends BaseEntity {
 
     /**
      * 待删文件所在存储节点。
@@ -59,16 +56,6 @@ public class TrashFile {
     @Builder.Default
     private String status = "PENDING";
 
-    @Column(name = "created_at", nullable = false, updatable = false)
-    @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
-
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
-
-    @PrePersist
-    protected void onCreate() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
 }

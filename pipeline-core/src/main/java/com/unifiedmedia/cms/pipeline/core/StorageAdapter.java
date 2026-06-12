@@ -14,8 +14,16 @@ import java.util.List;
  */
 public interface StorageAdapter {
 
-    /** 支持的存储类型，如 "LOCAL"、"WEBDAV"、"OSS" */
+    /** 支持的存储类型，如 "LOCAL"、"S3"、"WEBDAV" */
     String supports();
+
+    /**
+     * 判断是否可以处理指定 providerType。
+     * 默认只匹配 supports()，子类可覆盖以支持多种类型（如 S3 适配器同时处理 MINIO）。
+     */
+    default boolean canHandle(String providerType) {
+        return supports().equalsIgnoreCase(providerType);
+    }
 
     /** 列出存储节点指定路径下的所有文件 */
     List<VfsFile> listFiles(StorageNode node, String targetPath);

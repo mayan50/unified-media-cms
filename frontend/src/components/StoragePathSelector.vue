@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, type Ref } from 'vue'
-import { getStorageNodes, browseStorageNode } from '../api/modules'
+import { useI18n } from 'vue-i18n'
+import { getStorageNodes, browseStorageNode } from '../api/endpoints'
+import type { BrowseEntry } from '../api/types'
 
 export interface StoragePathValue {
   storage_node_id: string
@@ -14,7 +16,6 @@ const props = withDefaults(defineProps<{
   placeholder?: string
 }>(), {
   selectableType: 'both',
-  placeholder: '选择或输入路径…',
 })
 
 const emit = defineEmits<{
@@ -66,7 +67,7 @@ async function loadChildrenAsync(path: string, target: TreeItem[] | Ref<TreeItem
   const arr = Array.isArray(target) ? target : (target as Ref<TreeItem[]>).value
   try {
     const { data } = await browseStorageNode(selectedNodeId.value, path)
-    const items: TreeItem[] = data.map((e: any) => ({
+    const items: TreeItem[] = data.map(e => ({
       name: e.name, is_dir: e.is_dir, path: e.path,
       children: [], loaded: false, loading: false,
     }))
@@ -92,7 +93,7 @@ async function loadChildren(path: string, target: TreeItem[] | Ref<TreeItem[]>) 
   const arr = Array.isArray(target) ? target : (target as Ref<TreeItem[]>).value
   try {
     const { data } = await browseStorageNode(selectedNodeId.value, path)
-    const items: TreeItem[] = data.map((e: any) => ({
+    const items: TreeItem[] = data.map(e => ({
       name: e.name, is_dir: e.is_dir, path: e.path,
       children: [], loaded: false, loading: false,
     }))
@@ -207,7 +208,7 @@ async function loadChildrenData(dirPath: string): Promise<TreeItem[]> {
   if (!selectedNodeId.value) return []
   try {
     const { data } = await browseStorageNode(selectedNodeId.value, dirPath)
-    return data.map((e: any) => ({
+    return data.map(e => ({
       name: e.name, is_dir: e.is_dir, path: e.path,
       children: [], loaded: false, loading: false,
     }))
@@ -245,7 +246,7 @@ async function loadChildrenData(dirPath: string): Promise<TreeItem[]> {
 
     <v-card class="browser-panel" rounded="lg">
       <div class="pa-3 border-b">
-        <div class="text-caption text-disabled mb-1">存储节点</div>
+        <div class="text-caption text-disabled mb-1">{{ t('settings.storage') }}</div>
         <v-select
           :model-value="selectedNodeId"
           :items="nodeSelectItems"
@@ -275,7 +276,7 @@ async function loadChildrenData(dirPath: string): Promise<TreeItem[]> {
           />
         </template>
         <div v-else class="pa-5 text-center">
-          <span class="text-caption text-disabled">加载中…</span>
+          <span class="text-caption text-disabled">{{ t('common.loading') }}</span>
         </div>
       </div>
     </v-card>
@@ -284,7 +285,7 @@ async function loadChildrenData(dirPath: string): Promise<TreeItem[]> {
 
 
 <script lang="ts">
-import { defineComponent, h, type PropType } from 'vue'
+import { defineComponent, h, type PropType, type VNode } from 'vue'
 
 export const TreeItemRow = defineComponent({
   name: 'TreeItemRow',
@@ -302,7 +303,7 @@ export const TreeItemRow = defineComponent({
     const indent = props.depth * 16 + 12
     return () => {
       const item = props.item
-      const children: any[] = []
+      const children: VNode[] = []
       const isExpanded = props.expandedPaths.has(item.path)
       const isActive = props.selectedPath === item.path
       const canSelect = props.selectableType === 'both'

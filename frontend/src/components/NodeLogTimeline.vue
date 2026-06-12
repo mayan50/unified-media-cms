@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import { ref, watch, nextTick } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { formatDate as formatDateUtil } from '@/utils/format'
+import { getNodeLogStatusConfig } from '@/constants/status'
+
+const { t } = useI18n()
 
 export interface NodeLogEntry {
   id: string
@@ -33,20 +38,9 @@ function toggleExpand(id: string) {
   expandedIds.value = new Set(expandedIds.value)
 }
 
-const statusCfg: Record<string, { label: string; color: string }> = {
-  PENDING:  { label: '等待', color: '#8e92a8' },
-  RUNNING:  { label: '执行中', color: '#5b8def' },
-  SUCCESS:  { label: '成功', color: '#3dd68c' },
-  FAILED:   { label: '失败', color: '#f06580' },
-  SKIPPED:  { label: '跳过', color: '#8e92a8' },
-  PENDING_ARBITRATION: { label: '待裁决', color: '#f0a840' },
-}
-function st(s: string) { return statusCfg[s] || { label: s, color: '#8e92a8' } }
+function st(s: string) { return getNodeLogStatusConfig(s) }
 
-function fmt(d: string | null) {
-  if (!d) return '-'
-  return new Date(d).toLocaleString('zh-CN')
-}
+function fmt(d: string | null) { return formatDateUtil(d, 'full') }
 function fmtDuration(ms: number | null) {
   if (ms == null) return '-'
   if (ms < 1000) return ms + 'ms'
@@ -77,7 +71,7 @@ watch(() => props.nodeLogs?.length, async () => {
 
 <template>
   <div class="nlt-timeline">
-    <div v-if="!nodeLogs.length" class="nlt-empty">暂无执行日志</div>
+    <div v-if="!nodeLogs.length" class="nlt-empty">{{ t('workshop.noTasks') }}</div>
     <div v-for="(log, i) in nodeLogs" :key="log.id" class="nlt-item">
       <div class="nlt-rail">
         <div class="nlt-dot" :style="{ background: st(log.status).color }"></div>
@@ -102,7 +96,7 @@ watch(() => props.nodeLogs?.length, async () => {
           </div>
         </div>
         <div v-if="log.logOutput" class="nlt-hint" @click.stop="toggleExpand(log.id)">
-          {{ expandedIds.has(log.id) ? '收起' : '展开' }}
+          {{ expandedIds.has(log.id) ? t('taskDetail.collapse') : t('taskDetail.expandAll') }}
         </div>
       </div>
     </div>
@@ -181,7 +175,7 @@ watch(() => props.nodeLogs?.length, async () => {
 }
 .nlt-error {
   font-size: 11px;
-  color: #f06580;
+  color: var(--danger);
   margin-top: 2px;
   word-break: break-all;
 }
@@ -213,12 +207,12 @@ watch(() => props.nodeLogs?.length, async () => {
 .nlt-log-line.title:not(:first-child) { margin-top: 6px; }
 .nlt-log-icon { flex-shrink: 0; margin-top: 1px; }
 .nlt-log-text { color: var(--text-secondary); word-break: break-all; white-space: pre-wrap; }
-.nlt-log-line.ok .nlt-log-text { color: #3dd68c; }
-.nlt-log-line.warn .nlt-log-text { color: #f0a840; }
-.nlt-log-line.err .nlt-log-text { color: #f06580; }
-.nlt-log-line.ok :deep(.nlt-log-icon) { color: #3dd68c !important; }
-.nlt-log-line.warn :deep(.nlt-log-icon) { color: #f0a840 !important; }
-.nlt-log-line.err :deep(.nlt-log-icon) { color: #f06580 !important; }
+.nlt-log-line.ok .nlt-log-text { color: var(--success); }
+.nlt-log-line.warn .nlt-log-text { color: var(--warning); }
+.nlt-log-line.err .nlt-log-text { color: var(--danger); }
+.nlt-log-line.ok :deep(.nlt-log-icon) { color: var(--success) !important; }
+.nlt-log-line.warn :deep(.nlt-log-icon) { color: var(--warning) !important; }
+.nlt-log-line.err :deep(.nlt-log-icon) { color: var(--danger) !important; }
 .nlt-hint {
   font-size: 10px;
   color: var(--text-muted);

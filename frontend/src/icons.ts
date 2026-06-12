@@ -1,5 +1,5 @@
 import { h, defineComponent } from 'vue'
-import type { FunctionalComponent } from 'vue'
+import type { FunctionalComponent, Component } from 'vue'
 import * as mdiJs from '@mdi/js'
 import {
   mdiHome,
@@ -227,7 +227,7 @@ function resolveIconPath(iconName: string): string | undefined {
   return undefined
 }
 
-function renderSvg(tag: any, path: string, attrs: Record<string, unknown>) {
+function renderSvg(tag: string | Component, path: string, attrs: Record<string, unknown>) {
   return h(tag, { ...attrs, style: null }, [
     h('svg', {
       class: 'v-icon__svg',

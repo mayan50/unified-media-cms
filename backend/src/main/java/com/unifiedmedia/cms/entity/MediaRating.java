@@ -2,23 +2,20 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
 import java.util.UUID;
 
 @Entity
 @Table(name = "media_ratings",
        uniqueConstraints = @UniqueConstraint(columnNames = {"asset_id", "source_platform"}))
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class MediaRating {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class MediaRating extends BaseTimedEntity {
 
     @Column(name = "asset_id", nullable = false)
     private UUID assetId;
@@ -36,16 +33,4 @@ public class MediaRating {
     @Column(name = "rating_count")
     @Builder.Default
     private Long ratingCount = 0L;
-
-    @Column(name = "updated_at")
-    private LocalDateTime updatedAt;
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (updatedAt == null) updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    void preUpdate() { updatedAt = LocalDateTime.now(); }
 }

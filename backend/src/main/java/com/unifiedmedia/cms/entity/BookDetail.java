@@ -2,24 +2,22 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.*;
 
 @Entity
 @Table(name = "book_details")
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class BookDetail implements MediaDetail {
-
-    @Id
-    private UUID id;
+public class BookDetail extends BaseTimedEntity implements MediaDetail {
 
     @Column(name = "asset_id", unique = true)
     private UUID assetId;
@@ -64,14 +62,6 @@ public class BookDetail implements MediaDetail {
     @Column(name = "extra_data", columnDefinition = "jsonb")
     @Builder.Default
     private Map<String, Object> extraData = new HashMap<>();
-
-    @Column(name = "created_at", updatable = false)
-    @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
-
-    @Column(name = "updated_at")
-    @Builder.Default
-    private LocalDateTime updatedAt = LocalDateTime.now();
 
     // ==================== Smart Setters ====================
 
@@ -126,14 +116,4 @@ public class BookDetail implements MediaDetail {
     public boolean isFieldLocked(String fieldName) {
         return lockedFields.contains(fieldName);
     }
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-        if (updatedAt == null) updatedAt = LocalDateTime.now();
-    }
-
-    @PreUpdate
-    void preUpdate() { updatedAt = LocalDateTime.now(); }
 }

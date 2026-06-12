@@ -43,7 +43,7 @@ public class FormatConverterNode extends BaseProcessingNode {
         String title = assetTitle != null ? assetTitle : "Unknown Title";
 
         // Read authors as list
-        List<String> authors = context.getAssetDraft().getCurrentCreators().getOrDefault("作者", List.of());
+        List<String> authors = context.getAssetDraft().getCurrentCreators().getOrDefault(CreatorRole.AUTHOR, List.of());
         String author = !authors.isEmpty() ? String.join(", ", authors) : "Unknown Author";
 
         // Read summary from asset

@@ -2,6 +2,7 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -9,14 +10,11 @@ import java.util.UUID;
 @Entity
 @Table(name = "pipeline_task_node_logs")
 @Data
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class PipelineTaskNodeLog {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private UUID id;
+public class PipelineTaskNodeLog extends BaseEntity {
 
     @Column(name = "task_id", nullable = false)
     private UUID taskId;
@@ -32,7 +30,7 @@ public class PipelineTaskNodeLog {
     private String status = "PENDING";
 
     @Column(name = "scrape_status", length = 20)
-    private String scrapeStatus;  // PENDING / RUNNING / SUCCESS / FAILED / SKIPPED
+    private String scrapeStatus;
 
     @Column(name = "start_time")
     private LocalDateTime startTime;
@@ -48,13 +46,4 @@ public class PipelineTaskNodeLog {
 
     @Column(name = "error_message", length = 2000)
     private String errorMessage;
-
-    @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt;
-
-    @PrePersist
-    void prePersist() {
-        if (id == null) id = UUID.randomUUID();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-    }
 }

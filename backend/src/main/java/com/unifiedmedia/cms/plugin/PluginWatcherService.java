@@ -5,8 +5,11 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.*;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Locale;
 import java.util.concurrent.*;
+import java.util.Locale;
 
 /**
  * 目录监听 + 防抖 — 文件稳定 3 秒后才触发热重载。
@@ -55,7 +58,7 @@ public class PluginWatcherService {
             for (WatchEvent<?> event : key.pollEvents()) {
                 Path name = (Path) event.context();
                 Path full = watchDir.resolve(name);
-                String fileName = name.toString().toLowerCase();
+                String fileName = name.toString().toLowerCase(Locale.ROOT);
                 if (!fileName.endsWith(".jar")) continue;
 
                 if (event.kind() == StandardWatchEventKinds.ENTRY_DELETE) {

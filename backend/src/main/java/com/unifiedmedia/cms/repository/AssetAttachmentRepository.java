@@ -14,6 +14,10 @@ import java.util.UUID;
 @Repository
 public interface AssetAttachmentRepository extends JpaRepository<AssetAttachment, UUID> {
 
+    /** 批量查询：一次性获取多个资产的附件（预加载 asset 和 storageNode） */
+    @EntityGraph(attributePaths = {"asset", "storageNode"})
+    List<AssetAttachment> findByAssetIdIn(List<UUID> assetIds);
+
     /**
      * 按 Asset ID 查询所有附件（预加载 storageNode 避免懒加载异常）。
      */
@@ -31,6 +35,13 @@ public interface AssetAttachmentRepository extends JpaRepository<AssetAttachment
      */
     @EntityGraph(attributePaths = {"asset", "storageNode"})
     List<AssetAttachment> findByStorageNodeId(UUID storageNodeId);
+
+    /**
+     * 按 Asset ID 批量删除附件（单条 SQL，避免 N+1 DELETE）。
+     */
+    @Modifying
+    @Query("DELETE FROM AssetAttachment a WHERE a.asset.id = :assetId")
+    void deleteByAssetId(@Param("assetId") UUID assetId);
 
     /**
      * 清除同 Asset + 同 Role 下的 primary 标记。

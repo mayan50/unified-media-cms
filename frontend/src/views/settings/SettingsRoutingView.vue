@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
-import { getStorageRoutings, createStorageRouting, updateStorageRouting, deleteStorageRouting, getStorageNodes } from '../../api/modules'
+import { useI18n } from 'vue-i18n'
+import { getStorageRoutings, createStorageRouting, updateStorageRouting, deleteStorageRouting, getStorageNodes } from '../../api/endpoints'
 import { useToast } from '../../composables/useToast'
+import { mediaCategoryOptionsWithAll, attachmentRoleOptionsWithAll, getAttachmentRoleColor } from '@/constants/media'
+import { computed } from 'vue'
+import type { StorageRouting, StorageNode } from '../../api/types'
+
+const { t } = useI18n()
 
 const { toast } = useToast()
-const routings = ref<any[]>([])
-const nodes = ref<any[]>([])
+const routings = ref<StorageRouting[]>([])
+const nodes = ref<StorageNode[]>([])
 const loading = ref(false)
 const viewMode = ref<'card' | 'table'>('card')
 const dialogVisible = ref(false)
@@ -32,7 +38,7 @@ function openNew() {
   form.value = { mediaCategory: 'ALL', attachmentRole: 'ALL', pathTemplate: '{{material.role}}/{{material.fileName}}', priority: 0, primaryNodeId: nodes.value[0]?.id || '' }
   dialogVisible.value = true
 }
-function openEdit(r: any) {
+function openEdit(r: StorageRouting) {
   editId.value = r.id
   form.value = {
     mediaCategory: r.mediaCategory, attachmentRole: r.attachmentRole,
@@ -53,33 +59,33 @@ async function save() {
   try {
     if (editId.value) {
       await updateStorageRouting(editId.value, payload)
-      toast.success('已更新')
+      toast.success(t('toast.updated'))
     } else {
       await createStorageRouting(payload)
-      toast.success('已创建')
+      toast.success(t('toast.created'))
     }
     dialogVisible.value = false; fetchRoutings()
-  } catch { toast.error('保存失败') }
+  } catch { toast.error(t('assetDetail.saveFailed')) }
 }
 
 function askDelete(id: string) { confirmId.value = id; confirmVisible.value = true }
 async function doDelete() {
-  try { await deleteStorageRouting(confirmId.value); toast.success('已删除'); fetchRoutings() } catch { toast.error('删除失败') }
+  try { await deleteStorageRouting(confirmId.value); toast.success(t('toast.deleted')); fetchRoutings() } catch { toast.error(t('toast.deleteFailed')) }
   confirmVisible.value = false
 }
 
-const categoryOptions = ['ALL', 'BOOK', 'COMIC', 'VIDEO', 'MUSIC', 'AUDIO']
-const roleOptions = ['ALL', 'COVER', 'BACKDROP', 'THUMBNAIL', 'SUBTITLE', 'TRAILER', 'ATTACHMENT', 'SOURCE']
+const categoryOptions = computed(() => mediaCategoryOptionsWithAll())
+const roleOptions = computed(() => attachmentRoleOptionsWithAll())
 
-function catLabel(c: string) { return c === 'ALL' ? '全部' : c }
+function catLabel(c: string) { return c === 'ALL' ? t('common.all') : c }
 function roleLabel(r: string) {
-  const m: Record<string, string> = { ALL: '全部', COVER: '封面', BACKDROP: '背景图', THUMBNAIL: '缩略图', SUBTITLE: '字幕', TRAILER: '预告片', ATTACHMENT: '其他', SOURCE: '源文件' }
+  const m: Record<string, string> = { ALL: t('common.all'), COVER: t('settings.roleCover'), BACKDROP: t('settings.roleBackdrop'), THUMBNAIL: t('settings.roleThumbnail'), SUBTITLE: t('settings.roleSubtitle'), TRAILER: t('settings.roleTrailer'), ATTACHMENT: t('settings.roleAttachment'), SOURCE: t('settings.roleSource') }
   return m[r] || r
 }
 function catColor(c: string) { return c === 'ALL' ? 'grey' : 'primary' }
-function roleColor(r: string) { return r === 'ALL' ? 'grey' : r === 'COVER' ? 'success' : 'warning' }
+function roleColor(r: string) { return getAttachmentRoleColor(r) }
 
-function scoreHint(r: any) {
+function scoreHint(r: StorageRouting) {
   const catScore = r.mediaCategory === 'ALL' ? 0 : 100
   const roleScore = r.attachmentRole === 'ALL' ? 0 : 100
   return `${catScore}+${roleScore}+${r.priority} = ${catScore + roleScore + r.priority}`
@@ -89,13 +95,13 @@ function scoreHint(r: any) {
 <template>
   <div class="page-view">
     <div class="page-toolbar">
-      <h3>存储路由规则</h3>
+      <h3>{{ t('settings.routingRules') }}</h3>
       <div class="page-toolbar-right">
         <div class="view-toggle mr-3">
           <v-btn icon="mdi-view-grid" size="small" :variant="viewMode === 'card' ? 'tonal' : 'plain'" :color="viewMode === 'card' ? 'primary' : undefined" @click="viewMode = 'card'" />
           <v-btn icon="mdi-view-list" size="small" :variant="viewMode === 'table' ? 'tonal' : 'plain'" :color="viewMode === 'table' ? 'primary' : undefined" @click="viewMode = 'table'" />
         </div>
-        <v-btn color="primary" size="small" prepend-icon="mdi-plus" @click="openNew">新建规则</v-btn>
+        <v-btn color="primary" size="small" prepend-icon="mdi-plus" @click="openNew">{{ t('settings.createRouting') }}</v-btn>
       </div>
     </div>
 
@@ -112,26 +118,26 @@ function scoreHint(r: any) {
             </div>
           </div>
           <div class="page-card-actions">
-            <v-btn icon="mdi-pencil" size="x-small" variant="tonal" color="primary" @click="openEdit(r)" title="编辑" />
-            <v-btn icon="mdi-delete" size="x-small" variant="tonal" color="error" @click="askDelete(r.id)" title="删除" />
+            <v-btn icon="mdi-pencil" size="x-small" variant="tonal" color="primary" @click="openEdit(r)" :title="t('common.edit')" />
+            <v-btn icon="mdi-delete" size="x-small" variant="tonal" color="error" @click="askDelete(r.id)" :title="t('common.delete')" />
           </div>
         </div>
         <div class="rt-card-body">
           <div class="rt-card-row">
-            <span class="rt-card-label">目标节点</span>
+            <span class="rt-card-label">{{ t('settings.targetNode') }}</span>
             <span class="rt-card-value">{{ r.primaryNodeName || '-' }}</span>
           </div>
           <div class="rt-card-row">
-            <span class="rt-card-label">路径模板</span>
+            <span class="rt-card-label">{{ t('settings.pathTemplate') }}</span>
             <code class="rt-card-code">{{ r.pathTemplate }}</code>
           </div>
           <div class="rt-card-row">
-            <span class="rt-card-label">权重积分</span>
+            <span class="rt-card-label">{{ t('settings.weightScore') }}</span>
             <span class="rt-card-value">{{ scoreHint(r) }}</span>
           </div>
         </div>
       </div>
-      <div v-if="!routings.length && !loading" class="text-caption text-disabled text-center py-8" style="grid-column:1/-1">暂无路由规则</div>
+      <div v-if="!routings.length && !loading" class="text-caption text-disabled text-center py-8" style="grid-column:1/-1">{{ t('settings.noRoutingRules') }}</div>
     </div>
 
     <!-- Table View -->
@@ -140,12 +146,12 @@ function scoreHint(r: any) {
         <v-table density="compact" hover>
           <thead>
             <tr>
-              <th>分类</th>
-              <th>角色</th>
-              <th>目标节点</th>
-              <th>路径模板</th>
-              <th>权重</th>
-              <th style="width:100px">操作</th>
+              <th>{{ t('assetDetail.category') }}</th>
+              <th>{{ t('settings.attachmentRole') }}</th>
+              <th>{{ t('settings.targetNode') }}</th>
+              <th>{{ t('settings.pathTemplate') }}</th>
+              <th>{{ t('settings.priority') }}</th>
+              <th style="width:100px">{{ t('common.action') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -160,7 +166,7 @@ function scoreHint(r: any) {
                 <v-btn icon="mdi-delete" size="x-small" variant="plain" color="error" @click="askDelete(r.id)" />
               </td>
             </tr>
-            <tr v-if="!routings.length && !loading"><td colspan="6" class="text-center text-disabled py-4">暂无路由规则</td></tr>
+            <tr v-if="!routings.length && !loading"><td colspan="6" class="text-center text-disabled py-4">{{ t('settings.noRoutingRules') }}</td></tr>
           </tbody>
         </v-table>
       </div>
@@ -169,13 +175,13 @@ function scoreHint(r: any) {
       <div class="rt-hint page-card mt-4">
         <div class="rt-hint-title">
           <v-icon icon="mdi-information-outline" size="18" color="primary" />
-          <span>权重积分法</span>
+          <span>{{ t('settings.weightScore') }}</span>
         </div>
         <div class="rt-hint-body">
-          <div class="rt-hint-row">精确匹配 Category → <strong>+100</strong>，ALL → <strong>+0</strong></div>
-          <div class="rt-hint-row">精确匹配 Role → <strong>+100</strong>，ALL → <strong>+0</strong></div>
-          <div class="rt-hint-row">配置的 priority → <strong>+n</strong></div>
-          <div class="rt-hint-row mt-2">最终积分：<strong>精确匹配(200+n)</strong> &gt; 单侧ALL(100+n) &gt; 双侧ALL(0+n)</div>
+          <div class="rt-hint-row">{{ t('settings.weightExactMatch') }} Category → <strong>+100</strong>，ALL → <strong>+0</strong></div>
+          <div class="rt-hint-row">{{ t('settings.weightExactMatch') }} Role → <strong>+100</strong>，ALL → <strong>+0</strong></div>
+          <div class="rt-hint-row">{{ t('settings.configuredPriority') }} → <strong>+n</strong></div>
+          <div class="rt-hint-row mt-2">{{ t('settings.weightFinal') }}：<strong>{{ t('settings.weightExactMatch') }}(200+n)</strong> &gt; {{ t('settings.weightOneAll') }}(100+n) &gt; {{ t('settings.weightBothAll') }}(0+n)</div>
         </div>
       </div>
     </div>
@@ -183,41 +189,41 @@ function scoreHint(r: any) {
     <!-- Dialog -->
     <v-dialog v-model="dialogVisible" max-width="560">
       <v-card>
-        <v-card-title>{{ editId ? '编辑路由规则' : '新建路由规则' }}</v-card-title>
+        <v-card-title>{{ editId ? t('settings.editRouting') : t('settings.createRouting') }}</v-card-title>
         <v-card-text>
-          <v-select v-model="form.mediaCategory" label="资产分类" :items="categoryOptions" class="mb-3" />
-          <v-select v-model="form.attachmentRole" label="附件角色" :items="roleOptions" class="mb-3" />
-          <v-select v-model="form.primaryNodeId" label="目标存储节点" :items="nodes" item-title="name" item-value="id" class="mb-3" />
-          <v-text-field v-model="form.pathTemplate" label="路径模板" class="mb-1" />
+          <v-select v-model="form.mediaCategory" :label="t('settings.categories')" :items="categoryOptions" class="mb-3" />
+          <v-select v-model="form.attachmentRole" :label="t('settings.routing')" :items="roleOptions" class="mb-3" />
+          <v-select v-model="form.primaryNodeId" :label="t('settings.migrationTarget')" :items="nodes" item-title="name" item-value="id" class="mb-3" />
+          <v-text-field v-model="form.pathTemplate" :label="t('settings.pathTemplate')" class="mb-1" />
           <div class="rt-template-hint">
             <div class="rt-hint-title">
               <v-icon icon="mdi-information-outline" size="14" color="primary" />
-              <span>路径模板语法</span>
+              <span>{{ t('settings.pathTemplateSyntax') }}</span>
             </div>
             <div class="rt-hint-body">
-              <div class="rt-hint-section">可用变量：</div>
-              <div class="rt-hint-row"><code>material.role</code> — 附件角色（COVER、BACKDROP、SUBTITLE…）</div>
-              <div class="rt-hint-row"><code>material.fileName</code> — 原始文件名（如"封面.jpg"）</div>
-              <div class="rt-hint-row"><code>material.ext</code> — 文件扩展名（如"jpg"）</div>
-              <div class="rt-hint-row"><code>asset.title</code> — 资产标题</div>
-              <div class="rt-hint-row"><code>asset.mediaType</code> — 资产分类（BOOK、VIDEO…）</div>
-              <div class="rt-hint-row"><code>asset.id</code> — 资产 UUID</div>
-              <div class="rt-hint-section mt-2">示例：</div>
+              <div class="rt-hint-section">{{ t('settings.availableVariables') }}</div>
+              <div class="rt-hint-row"><code>material.role</code> — {{ t('settings.varMaterialRole') }}</div>
+              <div class="rt-hint-row"><code>material.fileName</code> — {{ t('settings.varMaterialFileName') }}</div>
+              <div class="rt-hint-row"><code>material.ext</code> — {{ t('settings.varMaterialExt') }}</div>
+              <div class="rt-hint-row"><code>asset.title</code> — {{ t('settings.varAssetTitle') }}</div>
+              <div class="rt-hint-row"><code>asset.mediaType</code> — {{ t('settings.varAssetMediaType') }}</div>
+              <div class="rt-hint-row"><code>asset.id</code> — {{ t('settings.varAssetId') }}</div>
+              <div class="rt-hint-section mt-2">{{ t('settings.examples') }}</div>
               <div class="rt-hint-row"><code v-pre>{{material.role}}/{{material.fileName}}</code></div>
               <div class="rt-hint-row"><code v-pre>{{asset.title}}/{{material.role}}.{{material.ext}}</code></div>
               <div class="rt-hint-row"><code v-pre>{% if asset.series %}{{asset.series}}/{% endif %}{{material.role}}/{{material.fileName}}</code></div>
               <div class="rt-hint-more">
-                更多用法见
-                <a href="https://pebbletemplates.io/" target="_blank" rel="noopener">Pebble 官方文档 ↗</a>
+                {{ t('settings.moreDocs') }}
+                <a href="https://pebbletemplates.io/" target="_blank" rel="noopener">{{ t('settings.pebbleDocs') }} ↗</a>
               </div>
             </div>
           </div>
-          <v-text-field v-model.number="form.priority" label="优先级" type="number" hint="数字越大越优先" persistent-hint class="mt-3" />
+          <v-text-field v-model.number="form.priority" :label="t('settings.priority')" type="number" :hint="t('settings.priorityHint')" persistent-hint class="mt-3" />
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="dialogVisible = false">取消</v-btn>
-          <v-btn color="primary" @click="save">{{ editId ? '更新' : '创建' }}</v-btn>
+          <v-btn variant="text" @click="dialogVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="primary" @click="save">{{ editId ? t('common.update') : t('common.create') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -225,12 +231,12 @@ function scoreHint(r: any) {
     <!-- Confirm Delete -->
     <v-dialog v-model="confirmVisible" max-width="400" persistent>
       <v-card>
-        <v-card-title>确认删除</v-card-title>
-        <v-card-text>确定删除此路由规则？删除后文件上传将不再匹配此规则。</v-card-text>
+        <v-card-title>{{ t('dialog.confirmDelete') }}</v-card-title>
+        <v-card-text>{{ t('settings.deleteRoutingConfirm') }}</v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="confirmVisible = false">取消</v-btn>
-          <v-btn color="error" @click="doDelete">删除</v-btn>
+          <v-btn variant="text" @click="confirmVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="error" @click="doDelete">{{ t('common.delete') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

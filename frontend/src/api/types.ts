@@ -71,6 +71,26 @@ export interface Asset {
   updatedAt: string
 }
 
+export interface AssetSummaryDTO {
+  id: string
+  title: string
+  coverUrl: string | null
+  mediaType: string
+  publishYear: number | null
+  /** 作者姓名，逗号分隔 */
+  authors: string | null
+  /** 字数 */
+  wordCount: number | null
+  /** 连载状态：ongoing / completed */
+  completionStatus: string | null
+  /** 题材分类标签 */
+  categoryNames: string[]
+  /** 标签 */
+  tagNames: string[]
+  /** 封面代理 URL（优先于 coverUrl） */
+  coverProxyUrl: string | null
+}
+
 export interface AssetUpdateRequest {
   title?: string
   summary?: string
@@ -105,7 +125,7 @@ export interface AssetUpdateFullRequest {
   lockedFields?: string
 }
 
-export interface FileDetailDto {
+export interface FileDetailDTO {
   id: string
   fileName: string
   remotePath: string
@@ -119,7 +139,7 @@ export interface FileDetailDto {
 
 export interface AssetDetailResponse {
   asset: Asset
-  files: FileDetailDto[]
+  files: FileDetailDTO[]
   bookDetail: BookDetail | null
   creators: Array<{ id: string; name: string; role: string }>
   tags: Array<{ id: string; name: string }>
@@ -216,11 +236,33 @@ export interface BookDetail {
   rating: number | null
 }
 
+export interface GraphNodeDef {
+  id: string
+  name: string
+  label?: string
+  icon?: string
+  position?: { x: number; y: number }
+  config?: Record<string, unknown>
+  condition?: string
+}
+
+export interface GraphEdgeDef {
+  id: string
+  source: string
+  target: string
+  sourcePort?: string
+}
+
+export interface GraphPayload {
+  nodes: GraphNodeDef[]
+  edges?: GraphEdgeDef[]
+}
+
 export interface Template {
   id: string
   name: string
   description: string | null
-  graphPayload: Record<string, unknown> | null
+  graphPayload: GraphPayload | null
   isDefault: boolean
   createdAt: string
   updatedAt: string
@@ -229,7 +271,7 @@ export interface Template {
 export interface TemplateRequest {
   name: string
   description?: string
-  graphPayload?: Record<string, unknown>
+  graphPayload?: GraphPayload
   isDefault?: boolean
 }
 
@@ -367,4 +409,80 @@ export interface SysOpsTaskDTO {
   retryCount: number
   createdAt: string
   finishedAt: string | null
+}
+
+// === Language ===
+export interface Language {
+  id: string
+  code: string
+  name: string
+}
+
+// === Creator ===
+export interface Creator {
+  id: string
+  name: string
+  role: string
+}
+
+// === Job Pending Count ===
+export interface JobPendingCountResponse {
+  failed: number
+  pending: number
+  total: number
+}
+
+// === Node Registry ===
+export interface NodeRegistryCategory {
+  key: string
+  label: string
+  icon: string
+  nodes: NodeRegistryItem[]
+}
+
+export interface NodeRegistryItem {
+  name: string
+  label: string
+  icon: string
+  type: string
+  description: string
+  hiddenFromUI: boolean
+  configFields: Array<{ key: string; label: string; type: string; defaultValue: string | null; required: boolean }>
+}
+
+// === Storage Browse Entry ===
+export interface BrowseEntry {
+  name: string
+  path: string
+  is_dir: boolean
+  size: number
+  lastModified: string | null
+}
+
+// === Scrape Search ===
+export interface ScrapeSearchResult {
+  source: string
+  sourceId: string
+  title: string
+  coverUrl: string | null
+  authors: string[]
+  rating: number | null
+  year: number | null
+  raw: Record<string, unknown>
+}
+
+// === Scrape Source ===
+export interface ScrapeSource {
+  source: string
+  label: string
+  supportedMediaTypes: string[]
+  searchFields: Array<{ key: string; label: string; required?: boolean }>
+}
+
+// === Path Probe Result ===
+export interface PathProbeResult {
+  valid: boolean
+  newBasePath: string
+  missingFiles: string[]
+  errorMessage: string | null
 }

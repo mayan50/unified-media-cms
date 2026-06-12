@@ -3,6 +3,7 @@ package com.unifiedmedia.cms.pipeline.mapper;
 import com.unifiedmedia.cms.entity.*;
 import com.unifiedmedia.cms.enums.CharacterType;
 import com.unifiedmedia.cms.pipeline.core.AssetDraft;
+import com.unifiedmedia.cms.pipeline.core.CreatorRole;
 import com.unifiedmedia.cms.pipeline.payload.ChapterInfo;
 import com.unifiedmedia.cms.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -52,7 +53,7 @@ public class AssetDraftMapper {
         // Creators
         List<AssetCreator> acs = assetCreatorRepository.findByAssetId(entity.getId());
         if (!acs.isEmpty()) {
-            Map<String, List<String>> creators = new HashMap<>();
+            Map<CreatorRole, List<String>> creators = new EnumMap<>(CreatorRole.class);
             for (AssetCreator ac : acs) {
                 creatorRepository.findById(ac.getCreatorId()).ifPresent(c ->
                         creators.computeIfAbsent(ac.getRole(), k -> new ArrayList<>()).add(c.getName()));

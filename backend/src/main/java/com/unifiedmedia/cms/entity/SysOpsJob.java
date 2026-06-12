@@ -2,9 +2,9 @@ package com.unifiedmedia.cms.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import lombok.experimental.SuperBuilder;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
 
 /**
  * 通用运维任务批次（Job）。
@@ -14,14 +14,11 @@ import java.util.UUID;
 @Table(name = "sys_ops_jobs")
 @Getter
 @Setter
-@Builder
+@EqualsAndHashCode(callSuper = true)
+@SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class SysOpsJob {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+public class SysOpsJob extends BaseEntity {
 
     /**
      * 任务类型：STORAGE_MIGRATE, LEGACY_COVER_MIGRATION, IMAGE_COMPRESS 等。
@@ -62,10 +59,6 @@ public class SysOpsJob {
      */
     @Column(columnDefinition = "jsonb")
     private java.util.Map<String, Object> payload;
-
-    @Column(name = "created_at", nullable = false, updatable = false)
-    @Builder.Default
-    private LocalDateTime createdAt = LocalDateTime.now();
 
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;

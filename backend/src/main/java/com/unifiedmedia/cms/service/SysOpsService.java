@@ -2,6 +2,9 @@ package com.unifiedmedia.cms.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.entity.*;
+import com.unifiedmedia.cms.pipeline.core.PipelineTaskStatus;
+import com.unifiedmedia.cms.pipeline.core.OpsJobStatus;
+import com.unifiedmedia.cms.pipeline.core.OpsTaskStatus;
 import com.unifiedmedia.cms.repository.*;
 import com.unifiedmedia.cms.websocket.WebSocketOpsEventPublisher;
 import lombok.RequiredArgsConstructor;
@@ -48,11 +51,22 @@ public class SysOpsService {
     private final AssetAttachmentRepository attachmentRepository;
     private final StorageNodeRepository storageNodeRepository;
     private final TrashFileRepository trashFileRepository;
+    private final PipelineTaskRepository pipelineTaskRepository;
     private final WebSocketOpsEventPublisher opsEventPublisher;
     private final ObjectMapper objectMapper;
 
     /** 文件拷贝 buffer 大小：8MB */
     private static final int COPY_BUFFER_SIZE = 8 * 1024 * 1024;
+
+    /** Job 类型常量 */
+    private static final String JOB_TYPE_STORAGE_MIGRATE = "STORAGE_MIGRATE";
+    private static final String JOB_TYPE_LEGACY_COVER = "LEGACY_COVER_MIGRATION";
+
+    /** Trash 文件来源 */
+    private static final String TRASH_SOURCE_MIGRATION = "MIGRATION";
+
+    /** Trash 文件状态 */
+    private static final String TRASH_STATUS_PENDING = "PENDING";
 
     // ═══════════════════════════════════════
     //  Job 创建
@@ -74,6 +88,12 @@ public class SysOpsService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Target node not found: " + targetNodeId));
 
+        // 防呆：源节点和目标节点不能相同
+        if (sourceNodeId.equals(targetNodeId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Source and target nodes must be different");
+        }
+
         // 防呆：目标节点不能是只读
         if (Boolean.TRUE.equals(target.getIsReadonly())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -90,6 +110,18 @@ public class SysOpsService {
                     "Target node is under maintenance: " + target.getName());
         }
 
+        // 防呆：源节点上不能有正在执行的 Pipeline 任务
+        List<String> activeStatuses = List.of(
+                PipelineTaskStatus.PENDING.name(),
+                PipelineTaskStatus.QUEUED.name(),
+                PipelineTaskStatus.RUNNING.name(),
+                PipelineTaskStatus.PENDING_ARBITRATION.name());
+        long activeTaskCount = pipelineTaskRepository.countActiveTasksOnStorageNode(sourceNodeId, activeStatuses);
+        if (activeTaskCount > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Source node has " + activeTaskCount + " active pipeline task(s). Stop or wait for them before migrating.");
+        }
+
         // 标记源节点为维护中，防止迁移期间新写入路由到源节点
         source.setIsMaintaining(true);
         storageNodeRepository.save(source);
@@ -100,8 +132,8 @@ public class SysOpsService {
         payload.put("scope", scope);
 
         SysOpsJob job = SysOpsJob.builder()
-                .jobType("STORAGE_MIGRATE")
-                .status("PENDING")
+                .jobType(JOB_TYPE_STORAGE_MIGRATE)
+                .status(OpsJobStatus.PENDING.name())
                 .payload(payload)
                 .build();
 
@@ -123,7 +155,7 @@ public class SysOpsService {
                 tasks.add(SysOpsTask.builder()
                         .job(job)
                         .taskKey("att_" + att.getId().toString())
-                        .status("PENDING")
+                        .status(OpsTaskStatus.PENDING.name())
                         .payload(taskPayload)
                         .build());
             }
@@ -142,7 +174,7 @@ public class SysOpsService {
                 tasks.add(SysOpsTask.builder()
                         .job(job)
                         .taskKey("file_" + file.getId().toString())
-                        .status("PENDING")
+                        .status(OpsTaskStatus.PENDING.name())
                         .payload(taskPayload)
                         .build());
             }
@@ -163,7 +195,7 @@ public class SysOpsService {
                 tasks.add(SysOpsTask.builder()
                         .job(job)
                         .taskKey("att_" + att.getId().toString())
-                        .status("PENDING")
+                        .status(OpsTaskStatus.PENDING.name())
                         .payload(taskPayload)
                         .build());
             }
@@ -180,13 +212,17 @@ public class SysOpsService {
                 tasks.add(SysOpsTask.builder()
                         .job(job)
                         .taskKey("file_" + file.getId().toString())
-                        .status("PENDING")
+                        .status(OpsTaskStatus.PENDING.name())
                         .payload(taskPayload)
                         .build());
             }
         }
 
         job.setTotalCount(tasks.size());
+        // 0 个 task 的 Job 直接标记完成
+        if (tasks.isEmpty()) {
+            job.setStatus(OpsJobStatus.COMPLETED.name());
+        }
         job = jobRepository.save(job);
         if (!tasks.isEmpty()) {
             taskRepository.saveAll(tasks);
@@ -205,8 +241,8 @@ public class SysOpsService {
 
         Map<String, Object> payload = Map.of("type", "LEGACY_COVER_MIGRATION");
         SysOpsJob job = SysOpsJob.builder()
-                .jobType("LEGACY_COVER_MIGRATION")
-                .status("PENDING")
+                .jobType(JOB_TYPE_LEGACY_COVER)
+                .status(OpsJobStatus.PENDING.name())
                 .payload(payload)
                 .build();
 
@@ -215,12 +251,15 @@ public class SysOpsService {
             tasks.add(SysOpsTask.builder()
                     .job(job)
                     .taskKey(asset.getId().toString())
-                    .status("PENDING")
+                    .status(OpsTaskStatus.PENDING.name())
                     .payload(Map.of("assetId", asset.getId().toString()))
                     .build());
         }
 
         job.setTotalCount(tasks.size());
+        if (tasks.isEmpty()) {
+            job.setStatus(OpsJobStatus.COMPLETED.name());
+        }
         job = jobRepository.save(job);
         taskRepository.saveAll(tasks);
 
@@ -236,10 +275,10 @@ public class SysOpsService {
     public void pauseJob(UUID jobId) {
         SysOpsJob job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found: " + jobId));
-        if (!"RUNNING".equals(job.getStatus())) {
+        if (!OpsJobStatus.RUNNING.name().equals(job.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Job is not running: " + job.getStatus());
         }
-        job.setStatus("PAUSED");
+        job.setStatus(OpsJobStatus.PAUSED.name());
         jobRepository.save(job);
         log.info("[SysOps] Job {} paused", jobId);
     }
@@ -248,10 +287,10 @@ public class SysOpsService {
     public void resumeJob(UUID jobId) {
         SysOpsJob job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found: " + jobId));
-        if (!"PAUSED".equals(job.getStatus())) {
+        if (!OpsJobStatus.PAUSED.name().equals(job.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Job is not paused: " + job.getStatus());
         }
-        job.setStatus("RUNNING");
+        job.setStatus(OpsJobStatus.RUNNING.name());
         jobRepository.save(job);
         log.info("[SysOps] Job {} resumed", jobId);
 
@@ -263,11 +302,11 @@ public class SysOpsService {
     public void cancelJob(UUID jobId) {
         SysOpsJob job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found: " + jobId));
-        if ("COMPLETED".equals(job.getStatus()) || "COMPLETED_WITH_ERRORS".equals(job.getStatus())
-                || "FAILED".equals(job.getStatus()) || "CANCELLED".equals(job.getStatus())) {
+        if (OpsJobStatus.COMPLETED.name().equals(job.getStatus()) || OpsJobStatus.COMPLETED_WITH_ERRORS.name().equals(job.getStatus())
+                || OpsJobStatus.FAILED.name().equals(job.getStatus()) || OpsJobStatus.CANCELLED.name().equals(job.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Job cannot be cancelled: " + job.getStatus());
         }
-        job.setStatus("CANCELLED");
+        job.setStatus(OpsJobStatus.CANCELLED.name());
         jobRepository.save(job);
 
         // 批量取消所有 PENDING task
@@ -296,11 +335,11 @@ public class SysOpsService {
         SysOpsJob job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Job not found: " + jobId));
 
-        if (!"PENDING".equals(job.getStatus()) && !"RUNNING".equals(job.getStatus())) {
+        if (!OpsJobStatus.PENDING.name().equals(job.getStatus()) && !OpsJobStatus.RUNNING.name().equals(job.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Job already completed: " + job.getStatus());
         }
 
-        job.setStatus("RUNNING");
+        job.setStatus(OpsJobStatus.RUNNING.name());
         jobRepository.save(job);
 
         // 逐个处理子任务
@@ -308,21 +347,21 @@ public class SysOpsService {
         for (SysOpsTask task : tasks) {
             // 每处理一个 task 前检查 Job 状态
             SysOpsJob currentJob = jobRepository.findById(jobId).orElseThrow();
-            if ("PAUSED".equals(currentJob.getStatus())) {
+            if (OpsJobStatus.PAUSED.name().equals(currentJob.getStatus())) {
                 log.info("[SysOps] Job {} paused, stopping task dispatch", jobId);
                 return;
             }
-            if ("CANCELLED".equals(currentJob.getStatus())) {
+            if (OpsJobStatus.CANCELLED.name().equals(currentJob.getStatus())) {
                 log.info("[SysOps] Job {} cancelled, stopping task dispatch", jobId);
                 return;
             }
 
-            if ("PENDING".equals(task.getStatus()) || "FAILED".equals(task.getStatus())) {
+            if (OpsTaskStatus.PENDING.name().equals(task.getStatus()) || OpsTaskStatus.FAILED.name().equals(task.getStatus())) {
                 try {
                     // 传入取消检查 Supplier
                     Supplier<Boolean> isCancelled = () -> {
                         SysOpsJob j = jobRepository.findById(jobId).orElse(null);
-                        return j == null || "CANCELLED".equals(j.getStatus()) || "PAUSED".equals(j.getStatus());
+                        return j == null || OpsJobStatus.CANCELLED.name().equals(j.getStatus()) || OpsJobStatus.PAUSED.name().equals(j.getStatus());
                     };
                     executeTaskInNewTransaction(task.getId(), isCancelled);
                 } catch (Exception e) {
@@ -344,7 +383,7 @@ public class SysOpsService {
                 .orElseThrow(() -> new IllegalArgumentException("Task not found: " + taskId));
 
         try {
-            task.setStatus("RUNNING");
+            task.setStatus(OpsTaskStatus.RUNNING.name());
             taskRepository.save(task);
 
             Map<String, Object> payload = task.getPayload();
@@ -356,7 +395,7 @@ public class SysOpsService {
                 executeLegacyCoverTask(task, payload);
             }
 
-            task.setStatus("COMPLETED");
+            task.setStatus(OpsTaskStatus.COMPLETED.name());
             task.setFinishedAt(LocalDateTime.now());
             taskRepository.save(task);
 
@@ -365,7 +404,7 @@ public class SysOpsService {
 
         } catch (Exception e) {
             String msg = e.getMessage() != null ? e.getMessage().substring(0, Math.min(e.getMessage().length(), 500)) : "Unknown error";
-            task.setStatus("FAILED");
+            task.setStatus(OpsTaskStatus.FAILED.name());
             task.setErrorMessage(msg);
             task.setFinishedAt(LocalDateTime.now());
             taskRepository.save(task);
@@ -380,7 +419,7 @@ public class SysOpsService {
     public void retryTask(UUID taskId) {
         SysOpsTask task = taskRepository.findById(taskId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found: " + taskId));
-        task.setStatus("PENDING");
+        task.setStatus(OpsTaskStatus.PENDING.name());
         task.setErrorMessage(null);
         taskRepository.save(task);
     }
@@ -464,15 +503,15 @@ public class SysOpsService {
 
         // Step 3: 源文件入 trash（不直接删除，避免物理删除失败回滚事务）
         log.info("[SysOps] Step 3/3: Moving source file to trash: {}", sourcePath);
-        if (!trashFileRepository.existsByFilePathAndStatus(sourcePath, "PENDING")) {
+        if (!trashFileRepository.existsByFilePathAndStatus(sourcePath, TRASH_STATUS_PENDING)) {
             try {
                 long fileSize = Files.size(sourceFilePath);
                 TrashFile trash = TrashFile.builder()
                         .storageNode(sourceNode)
                         .filePath(sourcePath)
                         .fileSize(fileSize)
-                        .source("MIGRATION")
-                        .status("PENDING")
+                        .source(TRASH_SOURCE_MIGRATION)
+                        .status(TRASH_STATUS_PENDING)
                         .build();
                 trashFileRepository.save(trash);
             } catch (IOException e) {
@@ -481,8 +520,8 @@ public class SysOpsService {
                         .storageNode(sourceNode)
                         .filePath(sourcePath)
                         .fileSize(0L)
-                        .source("MIGRATION")
-                        .status("PENDING")
+                        .source(TRASH_SOURCE_MIGRATION)
+                        .status(TRASH_STATUS_PENDING)
                         .build();
                 trashFileRepository.save(trash);
             }
@@ -538,7 +577,7 @@ public class SysOpsService {
     @org.springframework.scheduling.annotation.Scheduled(cron = "0 0 3 * * ?")
     @Transactional
     public void scheduledTrashCleanup() {
-        List<TrashFile> pendingTrash = trashFileRepository.findByStatus("PENDING");
+        List<TrashFile> pendingTrash = trashFileRepository.findByStatus(TRASH_STATUS_PENDING);
         if (pendingTrash.isEmpty()) return;
 
         log.info("[SysOps] Starting scheduled trash cleanup, {} files pending", pendingTrash.size());
@@ -587,9 +626,9 @@ public class SysOpsService {
         List<SysOpsTask> tasks = taskRepository.findByJobId(jobId);
 
         int total = tasks.size();
-        long success = tasks.stream().filter(t -> "COMPLETED".equals(t.getStatus())).count();
-        long failed = tasks.stream().filter(t -> "FAILED".equals(t.getStatus())).count();
-        long cancelled = tasks.stream().filter(t -> "CANCELLED".equals(t.getStatus())).count();
+        long success = tasks.stream().filter(t -> OpsTaskStatus.COMPLETED.name().equals(t.getStatus())).count();
+        long failed = tasks.stream().filter(t -> OpsTaskStatus.FAILED.name().equals(t.getStatus())).count();
+        long cancelled = tasks.stream().filter(t -> OpsTaskStatus.CANCELLED.name().equals(t.getStatus())).count();
 
         job.setSuccessCount((int) success);
         job.setFailedCount((int) failed);
@@ -598,13 +637,13 @@ public class SysOpsService {
         long done = success + failed + cancelled;
         if (done == total && total > 0) {
             if (cancelled == total) {
-                job.setStatus("CANCELLED");
+                job.setStatus(OpsJobStatus.CANCELLED.name());
             } else if (failed == 0 && cancelled == 0) {
-                job.setStatus("COMPLETED");
+                job.setStatus(OpsJobStatus.COMPLETED.name());
             } else if (success == 0) {
-                job.setStatus("FAILED");
+                job.setStatus(OpsJobStatus.FAILED.name());
             } else {
-                job.setStatus("COMPLETED_WITH_ERRORS");
+                job.setStatus(OpsJobStatus.COMPLETED_WITH_ERRORS.name());
             }
             job.setFinishedAt(LocalDateTime.now());
         }
@@ -613,9 +652,9 @@ public class SysOpsService {
         log.info("[SysOps] Job {} stats: total={}, success={}, failed={}, cancelled={}", jobId, total, success, failed, cancelled);
 
         // Job 完成后解除源节点的维护状态
-        if (job.getPayload() != null && "STORAGE_MIGRATE".equals(job.getJobType())
-                && ("COMPLETED".equals(job.getStatus()) || "COMPLETED_WITH_ERRORS".equals(job.getStatus())
-                    || "FAILED".equals(job.getStatus()) || "CANCELLED".equals(job.getStatus()))) {
+        if (job.getPayload() != null && JOB_TYPE_STORAGE_MIGRATE.equals(job.getJobType())
+                && (OpsJobStatus.COMPLETED.name().equals(job.getStatus()) || OpsJobStatus.COMPLETED_WITH_ERRORS.name().equals(job.getStatus())
+                    || OpsJobStatus.FAILED.name().equals(job.getStatus()) || OpsJobStatus.CANCELLED.name().equals(job.getStatus()))) {
             String sourceNodeIdStr = (String) job.getPayload().get("sourceNodeId");
             if (sourceNodeIdStr != null) {
                 try {

@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useThemeStore } from './stores/theme'
-import { getJobPendingCount } from './api/modules'
+import { useDictStore } from './stores/dict'
+import { setLocale } from './locales'
+import { getJobPendingCount } from './api/endpoints'
 import ToastProvider from './components/ToastProvider.vue'
 
 const router = useRouter()
 const route = useRoute()
 const themeStore = useThemeStore()
+const dictStore = useDictStore()
+const { t, locale } = useI18n()
 
 const sidebarCollapsed = ref(false)
 const isWorkshop = computed(() => route.path.startsWith('/workshop'))
@@ -28,7 +33,7 @@ function handleSearch() {
   router.push({ path: '/', query: { q: globalSearch.value } })
 }
 
-onMounted(() => { loadPendingCount(); pollTimer = setInterval(loadPendingCount, 15000) })
+onMounted(() => { loadPendingCount(); pollTimer = setInterval(loadPendingCount, 15000); dictStore.fetchAll() })
 onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
 </script>
 
@@ -55,7 +60,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
       <div class="header-center">
         <v-text-field
           v-model="globalSearch"
-          placeholder="搜索资产、任务…"
+          :placeholder="t('library.searchPlaceholder')"
           prepend-inner-icon="mdi-magnify"
           hide-details
           density="compact"
@@ -68,7 +73,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
       </div>
 
       <div class="header-right">
-        <v-badge :model-value="pendingCount" :content="pendingCount" color="error" overlap>
+        <v-badge :model-value="pendingCount > 0" :content="pendingCount" color="error" overlap>
           <v-btn
             :icon="'mdi-tools'"
             size="small"
@@ -91,6 +96,35 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
           class="theme-toggle-btn"
           @click="themeStore.toggle()"
         />
+        <v-menu>
+          <template v-slot:activator="{ props }">
+            <v-btn
+              size="small"
+              variant="plain"
+              class="locale-toggle-btn"
+              v-bind="props"
+            >
+              {{ locale === 'zh' ? '🇨🇳' : '🇺🇸' }}
+              <v-icon size="14" class="ml-1">mdi-chevron-down</v-icon>
+            </v-btn>
+          </template>
+          <v-list density="compact" min-width="120">
+            <v-list-item
+              :active="locale === 'zh'"
+              @click="setLocale('zh')"
+            >
+              <template v-slot:prepend><span class="mr-2">🇨🇳</span></template>
+              <v-list-item-title>中文</v-list-item-title>
+            </v-list-item>
+            <v-list-item
+              :active="locale === 'en'"
+              @click="setLocale('en')"
+            >
+              <template v-slot:prepend><span class="mr-2">🇺🇸</span></template>
+              <v-list-item-title>English</v-list-item-title>
+            </v-list-item>
+          </v-list>
+        </v-menu>
       </div>
     </v-app-bar>
 
@@ -106,7 +140,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
       <v-list density="compact" nav class="py-2">
         <v-list-item
           prepend-icon="mdi-home"
-          title="首页"
+          :title="t('nav.library')"
           :active="route.path === '/'"
           @click="router.push('/')"
         />
@@ -147,6 +181,9 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
   --danger: #f06580;
   --success: #3dd68c;
   --warning: #f0a840;
+  --info: #5b8def;
+  --status-grey: #8e92a8;
+  --rating: #f0a840;
   --shadow-card: 0 2px 10px rgba(0,0,0,0.35);
   --shadow-float: 0 8px 30px rgba(0,0,0,0.45);
   --cover-shadow: 0 4px 20px rgba(0,0,0,0.45);
@@ -168,6 +205,9 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
   --danger: #e0445a;
   --success: #22b573;
   --warning: #d9920e;
+  --info: #5b8def;
+  --status-grey: #8e92a8;
+  --rating: #d9920e;
   --shadow-card: 0 1px 4px rgba(0,0,0,0.08);
   --shadow-float: 0 8px 30px rgba(0,0,0,0.12);
   --cover-shadow: 0 4px 16px rgba(0,0,0,0.14);
@@ -252,5 +292,11 @@ code, pre, .mono {
 
 .theme-toggle-btn {
   color: rgb(var(--v-theme-warning));
+}
+
+.locale-toggle-btn {
+  font-size: 18px;
+  min-width: 36px;
+  padding: 0;
 }
 </style>

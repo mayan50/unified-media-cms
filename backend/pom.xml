@@ -122,6 +122,20 @@
             <artifactId>pebble</artifactId>
             <version>3.2.2</version>
         </dependency>
+
+        <!-- AWS S3 SDK (covers S3 + MinIO) -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <version>2.29.51</version>
+        </dependency>
+
+        <!-- Sardine WebDAV Client -->
+        <dependency>
+            <groupId>com.github.lookfirst</groupId>
+            <artifactId>sardine</artifactId>
+            <version>5.12</version>
+        </dependency>
     </dependencies>
 
     <dependencyManagement>

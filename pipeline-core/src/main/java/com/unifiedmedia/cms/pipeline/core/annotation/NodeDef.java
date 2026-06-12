@@ -1,5 +1,6 @@
 package com.unifiedmedia.cms.pipeline.core.annotation;
 
+import com.unifiedmedia.cms.pipeline.core.NodeCategory;
 import com.unifiedmedia.cms.pipeline.core.NodeType;
 
 import java.lang.annotation.*;
@@ -32,4 +33,7 @@ public @interface NodeDef {
 
     /** 是否在前端画布中隐藏（系统级节点） */
     boolean hiddenFromUI() default false;
+
+    /** 节点分类 — 供引擎调度逻辑判断（如手动覆盖跳过刮削节点） */
+    NodeCategory category() default NodeCategory.GENERAL;
 }

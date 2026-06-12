@@ -53,7 +53,7 @@ public class MetadataApplyNode extends BaseProcessingNode implements EntityDataO
         }
 
         if (candidate.authors() != null) {
-            candidate.authors().forEach(a -> draft.addCreator("作者", a));
+            candidate.authors().forEach(a -> draft.addCreator(CreatorRole.AUTHOR, a));
         }
         if (candidate.tags() != null) {
             candidate.tags().forEach(t -> draft.addTag(t));
