@@ -71,9 +71,13 @@ public class VfsUriResolverImpl implements VfsUriResolver {
             String localPath = basePath + "/" + relativePath;
 
             // 提取文件名
-            String fileName = relativePath.contains("/") 
-                    ? relativePath.substring(relativePath.lastIndexOf('/') + 1) 
+            String fileName = relativePath.contains("/")
+                    ? relativePath.substring(relativePath.lastIndexOf('/') + 1)
                     : relativePath;
+
+            // 从文件名推断格式与 MIME
+            com.unifiedmedia.cms.pipeline.core.MediaFormat fmt =
+                    com.unifiedmedia.cms.pipeline.core.MediaFormat.fromExtension(fileName);
 
             return VfsFile.builder()
                     .storageNodeId(nodeId)
@@ -81,6 +85,8 @@ public class VfsUriResolverImpl implements VfsUriResolver {
                     .remotePath(relativePath)
                     .localPath(localPath)
                     .fileName(fileName)
+                    .format(fmt)
+                    .mimeType(fmt.getMimeType())
                     .build();
 
         } catch (Exception e) {

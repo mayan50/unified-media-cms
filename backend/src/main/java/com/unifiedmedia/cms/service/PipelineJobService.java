@@ -137,19 +137,9 @@ public class PipelineJobService {
             return;
         }
 
-        File file = new File(ft.getFilePath());
-        if (!file.exists()) {
-            ft.setStatus(PipelineTaskStatus.FAILED.name());
-            ft.setErrorMessage("文件不存在: " + ft.getFilePath());
-            taskRepository.save(ft);
-            for (var listener : eventListeners) {
-                listener.onTaskStatusChanged(taskId, job.getId(), PipelineTaskStatus.FAILED.name(), "文件不存在: " + ft.getFilePath());
-            }
-            return;
-        }
-
-        // 3. 构建 VfsFile — 优先从 AssetFile 恢复，否则重新检测格式
-        VfsFile candidate = buildVfsFileForRetry(ft, job, file);
+        // 3. 构建 VfsFile — 优先从 AssetFile 恢复，否则用 remotePath 重建
+        //    文件下载由 PipelineFileTaskLifecycleManager.ensureFileDownloaded 负责
+        VfsFile candidate = buildVfsFileForRetry(ft, job);
 
         // 4. 解析执行图
         PipelineGraphParser.DagResult parsed = getOrParseGraph(job.getId(), job.getExecutionGraph());
@@ -314,48 +304,43 @@ public class PipelineJobService {
     // ==================== 重试时构建 VfsFile ====================
 
     /**
-     * 重试时构建 VfsFile：优先从 AssetFile 表恢复（首次跑完的情况），
-     * 如果 AssetFile 不存在（中间挂了没走到 ArchiveNode），则重新检测格式。
+     * 重试时构建 VfsFile — 始终用 Task.filePath（原始源文件路径）重建。
+     * <p>
+     * 不从 AssetFile 恢复，因为 AssetFile 存的可能是 FormatConverter 转换后的 EPUB 文件，
+     * 不是原始源文件。retry 应该从源文件重新开始全流程执行。
      */
-    private VfsFile buildVfsFileForRetry(PipelineTask ft, PipelineJob job, File file) {
-        // 1. 尝试从 AssetFile 恢复
-        if (ft.getAssetId() != null) {
-            List<AssetFile> existingFiles = assetFileRepository.findByAssetId(ft.getAssetId());
-            // 找原始文件（非 EPUB）
-            for (AssetFile af : existingFiles) {
-                if (!"EPUB".equals(af.getMediaFormat())) {
-                    return VfsFile.builder()
-                            .remotePath(af.getRemotePath())
-                            .localPath(af.getRemotePath())
-                            .fileName(af.getFileName())
-                            .providerType(StorageProviderType.LOCAL.name())
-                            .storageNodeId(af.getStorageNodeId())
-                            .format(MediaFormat.fromExtension(af.getMediaFormat()))
-                            .mimeType(af.getMimeType())
-                            .build();
-                }
-            }
+    private VfsFile buildVfsFileForRetry(PipelineTask ft, PipelineJob job) {
+        // 推断 providerType：从 Job 的 inputStorageNode 获取
+        String providerType = StorageProviderType.LOCAL.name();
+        if (job.getInputStorageNodeId() != null) {
+            StorageNode node = storageNodeRepository.findById(job.getInputStorageNodeId()).orElse(null);
+            if (node != null) providerType = node.getProviderType();
         }
 
-        // 2. AssetFile 不存在 → 用 TikaMediaFormatSniffer 重新检测
+        String fileName = ft.getFilePath() != null && ft.getFilePath().contains("/")
+                ? ft.getFilePath().substring(ft.getFilePath().lastIndexOf("/") + 1)
+                : ft.getFilePath();
+
         VfsFile candidate = VfsFile.builder()
                 .remotePath(ft.getFilePath())
-                .localPath(ft.getFilePath())
-                .fileName(file.getName())
-                .providerType(StorageProviderType.LOCAL.name())
+                .localPath(null)  // 远端文件，localPath 由 ensureFileDownloaded 填充
+                .fileName(fileName)
+                .providerType(providerType)
                 .storageNodeId(job.getInputStorageNodeId())
+                .format(extractFormatFromPath(ft.getFilePath()))
                 .build();
 
         // 用 sniffer 检测 MIME → 再转 MediaFormat（与首次扫描逻辑一致）
-        String mime;
         try {
-            StorageAdapter adapter = storageAdapterRegistry.getAdapter(StorageProviderType.LOCAL.name());
-            mime = formatSniffer.probeMimeType(candidate, adapter);
+            StorageAdapter adapter = storageAdapterRegistry.getAdapter(providerType);
+            String mime = formatSniffer.probeMimeType(candidate, adapter);
+            if (mime != null) {
+                candidate.setMimeType(mime);
+                candidate.setFormat(MediaFormat.fromMimeType(mime));
+            }
         } catch (Exception e) {
-            mime = null;
+            candidate.setMimeType("application/octet-stream");
         }
-        candidate.setMimeType(mime != null ? mime : "application/octet-stream");
-        candidate.setFormat(mime != null ? MediaFormat.fromMimeType(mime) : extractFormatFromPath(ft.getFilePath()));
         return candidate;
     }
 

@@ -31,4 +31,7 @@ public class VfsFile {
     private boolean isDirectory;
     private Long creationTime;
     private Long lastModifiedTime;
+
+    /** 内容指纹（MD5），由引擎在文件下载后计算并挂载 */
+    private String contentHash;
 }

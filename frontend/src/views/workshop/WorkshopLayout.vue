@@ -2,10 +2,12 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useSidebarStore } from '../../stores/sidebar'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const sidebarStore = useSidebarStore()
 
 // 编辑模板时隐藏侧边栏，给编辑器全宽空间
 const isEditing = computed(() => {
@@ -22,7 +24,7 @@ const menuItems = [
 
 <template>
   <div class="workshop-layout">
-    <aside v-if="!isEditing" class="ws-sidebar">
+    <aside v-if="!isEditing && !sidebarStore.collapsed" class="ws-sidebar">
       <div class="ws-sidebar-top">
         <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/')" />
         <div class="ws-sidebar-title">{{ t('workshop.title') }}</div>

@@ -134,6 +134,7 @@ export interface FileDetailDTO {
   mediaFormat: string | null
   mediaCategory: string | null
   mediaDetails: unknown
+  contentHash: string | null
   storageNode: { id: string; name: string; providerType: string } | null
 }
 
@@ -485,4 +486,10 @@ export interface PathProbeResult {
   newBasePath: string
   missingFiles: string[]
   errorMessage: string | null
+}
+
+export interface ConnectionTestResult {
+  success: boolean
+  message: string
+  bucketExists: boolean
 }

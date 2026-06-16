@@ -58,4 +58,10 @@ public interface AssetFileRepository extends JpaRepository<AssetFile, UUID> {
      * 按远程路径和存储节点查找主文件 — 用于重复检测（同文件重跑时复用已有记录）。
      */
     Optional<AssetFile> findByRemotePathAndStorageNodeId(String remotePath, UUID storageNodeId);
+
+    /**
+     * 按内容指纹查找 — 用于 MD5 去重（同内容不同路径的文件关联同一资产）。
+     */
+    @Query("SELECT af FROM AssetFile af WHERE af.contentHash = :hash AND af.contentHash IS NOT NULL")
+    List<AssetFile> findByContentHash(@Param("hash") String contentHash);
 }

@@ -3,7 +3,6 @@ package com.unifiedmedia.cms.config;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unifiedmedia.cms.pipeline.loaders.BookDetailLoader;
 import com.unifiedmedia.cms.pipeline.nodes.io.ArchiveNode;
-import com.unifiedmedia.cms.pipeline.nodes.processing.LlmAnalyzerNode;
 import com.unifiedmedia.cms.pipeline.nodes.scraper.DoubanScraperNode;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.plugin.Pf4jPluginManager;
@@ -11,8 +10,6 @@ import com.unifiedmedia.cms.plugin.PluginController;
 import com.unifiedmedia.cms.plugin.PluginWatcherService;
 import com.unifiedmedia.cms.plugin.SearchProviderRegistry;
 import com.unifiedmedia.cms.repository.BookDetailRepository;
-import org.springframework.ai.ollama.OllamaChatModel;
-import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -76,10 +73,8 @@ public class PipelineAutoConfiguration {
     // ── Built-in Nodes ──
     @Bean public ArchiveNode archiveNode(NodeRegistry r) {
         var n = new ArchiveNode(); r.registerBuiltIn(n); return n; }
-    @Bean public LlmAnalyzerNode llmAnalyzerNode(ObjectMapper om, OllamaChatModel ollama,
-                                            OpenAiChatModel openai, NodeRegistry r) {
-        var n = new LlmAnalyzerNode(om, ollama, openai); r.registerBuiltIn(n); return n; }
     @Bean public DoubanScraperNode doubanScraperNode(NodeRegistry r) {
         var n = new DoubanScraperNode(); r.registerBuiltIn(n); return n; }
+    // LlmAnalyzerNode 已迁移至 plugins/llm-analyzer 插件（BookTextAnalyzerNode）
     // 其余节点已迁移至插件 JAR，由 PF4J 加载
 }

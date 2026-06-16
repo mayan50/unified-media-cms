@@ -14,10 +14,18 @@ public record NodeExecutionResult(
     long durationMs,
     List<String> logs,
     String errorMessage,
-    ScrapeStatus scrapeStatus
+    ScrapeStatus scrapeStatus,
+    /** 节点真实开始时间（epoch millis），用于日志按执行顺序排序 */
+    long startEpochMs
 ) {
     public NodeExecutionResult(String nodeName, String nodeLabel, String status,
                                long durationMs, List<String> logs, String errorMessage) {
-        this(nodeName, nodeLabel, status, durationMs, logs, errorMessage, null);
+        this(nodeName, nodeLabel, status, durationMs, logs, errorMessage, null, System.currentTimeMillis());
+    }
+
+    public NodeExecutionResult(String nodeName, String nodeLabel, String status,
+                               long durationMs, List<String> logs, String errorMessage,
+                               ScrapeStatus scrapeStatus) {
+        this(nodeName, nodeLabel, status, durationMs, logs, errorMessage, scrapeStatus, System.currentTimeMillis());
     }
 }

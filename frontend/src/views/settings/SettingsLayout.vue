@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { useSidebarStore } from '../../stores/sidebar'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
+const sidebarStore = useSidebarStore()
 
 const menuItems = [
   { key: 'storage', label: () => t('settings.storage'), icon: 'mdi-server', path: '/settings/storage' },
@@ -18,7 +20,7 @@ const menuItems = [
 
 <template>
   <div class="settings-layout">
-    <aside class="sl-sidebar">
+    <aside v-if="!sidebarStore.collapsed" class="sl-sidebar">
       <div class="sl-sidebar-top">
         <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/')" />
         <div class="sl-sidebar-title">{{ t('settings.title') }}</div>

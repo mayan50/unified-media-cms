@@ -21,4 +21,7 @@ public final class PipelineKeys {
     public static final String SELECTED_RESULT = "selectedResult";
     public static final String ROUTER_CONDITION = "routerCondition";
     public static final String ROUTER_BRANCH = "routerBranch";
+
+    /** 仲裁恢复模式：true=让 AI 处理元数据, false=跳过不补 */
+    public static final String AI_REQUESTED = "aiRequested";
 }

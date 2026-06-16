@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.engine;
 
 import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.FileUtil;
 import com.unifiedmedia.cms.pipeline.core.MediaFormat;
 import com.unifiedmedia.cms.pipeline.core.MediaFormatSniffer;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
@@ -36,13 +37,28 @@ public class JobSourceScanner {
         List<VfsFile> result = new java.util.ArrayList<>();
         for (VfsFile f : rawFiles) {
             if (f.isDirectory()) continue;
+
+            // 清洗 fileName 中的不规范字符（全角空格→半角空格等），
+            // 用于日志显示和后续本地落盘时的文件名。
+            // 注意：remotePath 不清洗 — 它是服务器上的真实路径，必须原样保留。
+            String sanitized = FileUtil.sanitizeFileName(f.getFileName());
+            if (!sanitized.equals(f.getFileName())) {
+                log.info("[JobSourceScanner] Sanitized filename: '{}' → '{}'", f.getFileName(), sanitized);
+                f.setFileName(sanitized);
+            }
+
+            log.debug("[JobSourceScanner] File: {} | mimeType={} | format={} | providerType={}",
+                f.getFileName(), f.getMimeType(), f.getFormat(), f.getProviderType());
             if (f.getMimeType() == null || f.getMimeType().isBlank()) {
                 String mime = formatSniffer.probeMimeType(f, adapter);
                 f.setMimeType(mime);
                 f.setFormat(MediaFormat.fromMimeType(mime));
+                log.debug("[JobSourceScanner] After sniff: {} | mimeType={} | format={}", f.getFileName(), f.getMimeType(), f.getFormat());
             }
             if (f.getFormat() != MediaFormat.UNKNOWN) {
                 result.add(f);
+            } else {
+                log.warn("[JobSourceScanner] Skipped UNKNOWN format: {}", f.getFileName());
             }
         }
         log.info("[JobSourceScanner] Scanned {} files ({} valid) in {}", rawFiles.size(), result.size(), path);

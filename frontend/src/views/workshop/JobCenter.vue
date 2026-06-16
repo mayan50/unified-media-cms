@@ -42,6 +42,44 @@ const editInputPath = ref<StoragePathValue>({ storage_node_id: '', path: '' })
 const editOutputPath = ref<StoragePathValue>({ storage_node_id: '', path: '' })
 const deleteJobId = ref('')
 
+// ─── Selection ───
+const selectedIds = ref<Set<string>>(new Set())
+const selectMode = computed(() => selectedIds.value.size > 0)
+
+function toggleSelect(id: string, e?: MouseEvent) {
+  if (e) { e.stopPropagation(); e.preventDefault() }
+  if (selectedIds.value.has(id)) selectedIds.value.delete(id)
+  else selectedIds.value.add(id)
+}
+function isSelected(id: string) { return selectedIds.value.has(id) }
+
+const isAllSelected = computed(() => pagedJobs.value.length > 0 && pagedJobs.value.every(j => selectedIds.value.has(j.id)))
+const isPartialSelected = computed(() => !isAllSelected.value && pagedJobs.value.some(j => selectedIds.value.has(j.id)))
+
+function toggleSelectAll() {
+  if (isAllSelected.value) { selectedIds.value.clear() }
+  else { pagedJobs.value.forEach(j => selectedIds.value.add(j.id)) }
+}
+function clearSelection() { selectedIds.value.clear() }
+
+// ─── Batch actions ───
+const batchMenu = ref(false)
+const batchDeleting = ref(false)
+const confirmBatchDeleteVisible = ref(false)
+
+async function doBatchDelete() {
+  batchDeleting.value = true
+  try {
+    const ids = Array.from(selectedIds.value)
+    await Promise.all(ids.map(id => deleteJob(id)))
+    toast.success(t('library.deleteNAssets', { count: ids.length }))
+    selectedIds.value.clear()
+    confirmBatchDeleteVisible.value = false
+    fetchJobs()
+  } catch { toast.error(t('toast.deleteFailed')) }
+  finally { batchDeleting.value = false }
+}
+
 interface StoragePathValue { storage_node_id: string; path: string }
 const newTaskForm = ref({
   name: '', templateId: '' as string | undefined,
@@ -141,6 +179,8 @@ async function handleSaveEdit() {
       name: editTaskName.value.trim(),
       inputPathText: editInputPath.value.path?.trim() || null,
       outputPathText: editOutputPath.value.path?.trim() || null,
+      inputStorageNodeId: editInputPath.value.storage_node_id || null,
+      outputStorageNodeId: editOutputPath.value.storage_node_id || null,
     })
     editDialogVisible.value = false; toast.success(t('toast.updated')); fetchJobs()
   } catch { toast.error(t('toast.updateFailed')) }
@@ -165,10 +205,35 @@ const tableHeaders = [
           <v-btn icon="mdi-view-grid" size="small" :variant="viewMode === 'card' ? 'tonal' : 'plain'" :color="viewMode === 'card' ? 'primary' : undefined" @click="viewMode = 'card'" />
           <v-btn icon="mdi-view-list" size="small" :variant="viewMode === 'table' ? 'tonal' : 'plain'" :color="viewMode === 'table' ? 'primary' : undefined" @click="viewMode = 'table'" />
         </div>
-        <v-text-field v-model="searchKeyword" placeholder="Search job name" prepend-inner-icon="mdi-magnify" density="compact" hide-details clearable style="width:200px" @keyup.enter="onSearch" @click:clear="onSearch" />
+        <v-text-field v-model="searchKeyword" :placeholder="t('workshop.searchJobName')" prepend-inner-icon="mdi-magnify" density="compact" hide-details clearable style="width:200px" @keyup.enter="onSearch" @click:clear="onSearch" />
         <v-select v-model="filterStatus" :items="statusItems" multiple chips :placeholder="t('common.status')" density="compact" hide-details clearable style="width:160px" @update:model-value="onSearch" />
       </div>
       <div class="page-toolbar-right">
+        <!-- 全选 + 批量操作 -->
+        <v-checkbox
+          :model-value="isAllSelected"
+          :indeterminate="isPartialSelected"
+          density="compact"
+          hide-details
+          color="primary"
+          @click.stop="toggleSelectAll"
+          :title="t('common.all')"
+          class="select-all-cb"
+        />
+        <template v-if="selectMode">
+          <span class="sel-count">{{ t('library.selected', { count: selectedIds.size }) }}</span>
+          <v-menu v-model="batchMenu" :close-on-content-click="true">
+            <template v-slot:activator="{ props }">
+              <v-btn icon="mdi-dots-vertical" size="small" variant="tonal" v-bind="props" />
+            </template>
+            <v-list density="compact" min-width="140">
+              <v-list-item @click="confirmBatchDeleteVisible = true; batchMenu = false">
+                <template v-slot:prepend><v-icon icon="mdi-delete" color="error" /></template>
+                <v-list-item-title>{{ t('library.batchDelete') }}</v-list-item-title>
+              </v-list-item>
+            </v-list>
+          </v-menu>
+        </template>
         <v-btn color="primary" prepend-icon="mdi-plus" @click="newTaskDialogVisible = true">{{ t('workshop.createJob') }}</v-btn>
       </div>
     </div>
@@ -179,11 +244,19 @@ const tableHeaders = [
     <div v-if="viewMode === 'card'" class="page-cards">
       <div v-for="job in pagedJobs" :key="job.id" class="page-card job-card" @click="router.push(`/workshop/pipeline/jobs/${job.id}`)">
         <div class="page-card-top">
-          <div>
+          <div class="job-card-title-row-left">
+            <v-checkbox
+              :model-value="isSelected(job.id)"
+              density="compact" hide-details color="primary"
+              class="job-select-cb"
+              @click.stop="(e: any) => toggleSelect(job.id, e as MouseEvent)"
+            />
+            <div>
             <div class="page-card-name">{{ job.name || t('workshop.untitledJob') }}</div>
             <code class="job-card-id">{{ job.id?.substring(0, 8) }}</code>
           </div>
-          <span class="status-badge" :style="{ color: sc(job.status).color, background: sc(job.status).bg }">{{ sc(job.status).label }}</span>
+          </div>
+          <span class="status-badge" :style="{ color: sc(job.status).color, background: sc(job.status).bg }" :title="job.errorMessage || ''">{{ sc(job.status).label }}</span>
         </div>
         <div class="job-card-meta"><span>{{ formatTime(job.createdAt) }}</span></div>
         <div v-if="job.status === 'FAILED' && job.errorMessage" class="job-card-error" :title="job.errorMessage">{{ job.errorMessage }}</div>
@@ -263,6 +336,21 @@ const tableHeaders = [
         <v-card-actions><v-spacer /><v-btn variant="text" @click="deleteDialogVisible = false">{{ t('common.cancel') }}</v-btn><v-btn color="error" @click="handleDelete">{{ t('common.delete') }}</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
+
+    <!-- Batch Delete Dialog -->
+    <v-dialog v-model="confirmBatchDeleteVisible" max-width="420">
+      <v-card>
+        <v-card-title>{{ t('library.batchDelete') }}</v-card-title>
+        <v-card-text>
+          <p>{{ t('workshop.batchDeleteJobConfirm', { count: selectedIds.size }) }}</p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="confirmBatchDeleteVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="error" :loading="batchDeleting" @click="doBatchDelete">{{ t('common.delete') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -272,7 +360,13 @@ const tableHeaders = [
 .job-card-id { font-size: 10px; color: rgb(var(--v-theme-secondary)); font-family: 'JetBrains Mono', monospace; }
 .job-card-meta { font-size: 12px; color: rgb(var(--v-theme-secondary)); }
 .job-card-actions { display: flex; gap: 4px; justify-content: flex-end; padding-top: 6px; border-top: 1px solid rgb(var(--v-border-color)); }
-.status-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; white-space: nowrap; }
+.status-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; white-space: nowrap; cursor: default; }
+.status-badge[title]:hover { cursor: help; }
 .job-card-error { font-size: 11px; color: rgb(var(--v-theme-error)); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-medium { font-weight: 500; }
+
+/* Selection */
+.select-all-cb, .job-select-cb { flex-shrink: 0; }
+.job-card-title-row-left { display: flex; align-items: center; gap: 8px; }
+.sel-count { font-size: 12px; color: rgb(var(--v-theme-primary)); font-weight: 600; white-space: nowrap; }
 </style>

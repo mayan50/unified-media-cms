@@ -74,14 +74,75 @@ public class WebDAVStorageAdapter implements StorageAdapter {
 
     /**
      * 解析完整的远程 URL。
+     * <p>
+     * 对 relativePath 先做 URL 解码（防止双重编码），再逐段 URLEncoder 编码。
+     * WebDAV 服务器（Apache）要求路径全部 percent-encoded，否则 404。
+     * 同时确保全角空格（U+3000）等非法 URI 字符不会导致 Apache HttpClient 抛 URISyntaxException。
      */
     private String resolveUrl(StorageNode node, String relativePath) {
         String base = resolveBaseUrl(node);
         if (relativePath == null || relativePath.isBlank() || "/".equals(relativePath)) {
             return base;
         }
-        String normalized = relativePath.startsWith("/") ? relativePath.substring(1) : relativePath;
-        return base + normalized;
+        // URL 解码：防止双重编码（数据库存了 %E8%93%9D → 解码为 蓝）
+        String decoded;
+        try {
+            decoded = java.net.URLDecoder.decode(relativePath, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            decoded = relativePath; // 解码失败就用原值
+        }
+        String normalized = decoded.startsWith("/") ? decoded.substring(1) : decoded;
+
+        // 逐段 URL 编码：保持 / 分隔符，对每段路径做 percent-encoding
+        // 解决全角空格（U+3000）等非法 URI 字符导致 Sardine/HttpClient 报错
+        String encodedPath = encodePathSegments(normalized);
+
+        return base + encodedPath;
+    }
+
+    /**
+     * 对路径逐段编码 — 保留 / 分隔符，对每段做 URLEncoder 编码。
+     * <p>
+     * WebDAV 服务器（Apache）要求路径中所有非 ASCII 字符都 percent-encoded。
+     * 例如 "蓝汐/梦里花开　作者：蓝汐.txt" 会变成
+     * "%E8%93%9D%E6%B1%90/%E6%A2%A6%E9%87%8C%E8%8A%B1%E5%BC%80%E3%80%80%E4%BD%9C%E8%80%85%EF%BC%9A%E8%93%9D%E6%B1%90.txt"
+     */
+    private String encodePathSegments(String path) {
+        if (path == null || path.isEmpty()) return path;
+        String[] segments = path.split("/", -1);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < segments.length; i++) {
+            if (i > 0) sb.append('/');
+            String seg = segments[i];
+            if (seg.isEmpty()) continue;
+            // 逐字符编码：只编码不合法的 URI 字符
+            sb.append(encodeUriSegment(seg));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 对 URI 路径段做百分号编码。
+     * <p>
+     * WebDAV 服务器（Apache）要求路径中的所有非 ASCII 字符和特殊字符
+     * 都必须 percent-encoded（包括中文、全角空格等）。
+     * 同时，全角空格（U+3000）和全角冒号（U+FF1A）等字符在
+     * java.net.URI 的严格模式（URI.create）中是非法的，
+     * Apache HttpClient 的 HttpGet 构造函数会直接抛 URISyntaxException。
+     * <p>
+     * 因此，对所有路径段统一使用 URLEncoder 编码，
+     * 确保传给 Sardine 的 URL 是合法的 percent-encoded 形式。
+     */
+    private String encodeUriSegment(String segment) {
+        try {
+            String encoded = java.net.URLEncoder.encode(segment, java.nio.charset.StandardCharsets.UTF_8);
+            // URLEncoder 把空格编码为 +，但 URI 规范应为 %20
+            encoded = encoded.replace("+", "%20");
+            return encoded;
+        } catch (Exception e) {
+            log.warn("[WebDAVStorageAdapter] Failed to encode URI segment: {}", segment);
+            return segment;
+        }
     }
 
     // ═══════════════════════════════════════
@@ -107,15 +168,11 @@ public class WebDAVStorageAdapter implements StorageAdapter {
                 String name = res.getName();
                 if (name == null || name.isBlank()) continue;
 
-                // 计算相对路径
+                // 计算相对路径 — href 可能是完整 URL 或服务器相对路径，
+                // 且编码形式可能不同（大小写 %E8 vs %e8、URL编码 vs Unicode）
                 String baseUrl = resolveBaseUrl(node);
                 String href = res.getHref().toString();
-                String relativePath;
-                if (href.startsWith(baseUrl)) {
-                    relativePath = href.substring(baseUrl.length());
-                } else {
-                    relativePath = name;
-                }
+                String relativePath = resolveRelativePath(href, baseUrl, name);
 
                 result.add(VfsFile.builder()
                         .storageNodeId(node.getId())
@@ -234,6 +291,63 @@ public class WebDAVStorageAdapter implements StorageAdapter {
     // ═══════════════════════════════════════
 
     /**
+     * 从 WebDAV href 计算相对于 baseUrl 的路径。
+     * <p>
+     * href 可能是以下形式：
+     * 1. 完整 URL: "https://webdav.example.com/books/蓝汐/file.txt"
+     * 2. 服务器相对路径: "/books/蓝汐/file.txt"
+     * 3. URL 编码（大小写不一）: "/books/%e8%93%9d%e6%b1%90/file.txt"
+     *
+     * 统一 URL 解码后再比较，确保编码差异不影响路径提取。
+     */
+    private String resolveRelativePath(String href, String baseUrl, String fallbackName) {
+        // 提取 baseUrl 的路径部分（用于服务器相对路径的匹配）
+        String basePathPrefix;
+        try {
+            java.net.URI baseUri = new java.net.URI(baseUrl);
+            basePathPrefix = baseUri.getPath(); // e.g., "/book/unfinished/"
+        } catch (Exception e) {
+            basePathPrefix = baseUrl;
+        }
+
+        // 统一解码 href 和两种前缀形式
+        String decodedHref = urlDecode(href);
+        String decodedBaseUrl = urlDecode(baseUrl);
+        String decodedBasePathPrefix = urlDecode(basePathPrefix);
+
+        // 优先尝试完整 URL 匹配
+        if (decodedHref.startsWith(decodedBaseUrl)) {
+            return decodedHref.substring(decodedBaseUrl.length());
+        }
+        // 其次尝试服务器相对路径匹配
+        if (decodedHref.startsWith(decodedBasePathPrefix)) {
+            return decodedHref.substring(decodedBasePathPrefix.length());
+        }
+        // 最后：原始 href 可能以 URL 形式匹配（未解码）
+        if (href.startsWith(baseUrl)) {
+            String raw = href.substring(baseUrl.length());
+            return urlDecode(raw);
+        }
+        if (href.startsWith(basePathPrefix)) {
+            String raw = href.substring(basePathPrefix.length());
+            return urlDecode(raw);
+        }
+
+        // 都匹配不上，记录警告并使用 name 作为兜底
+        log.warn("[WebDAV] Cannot extract relativePath from href. href={}, baseUrl={}, basePathPrefix={}, using name={}",
+                href, baseUrl, basePathPrefix, fallbackName);
+        return fallbackName;
+    }
+
+    private String urlDecode(String s) {
+        try {
+            return java.net.URLDecoder.decode(s, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    /**
      * 递归确保 WebDAV 目录存在。
      * 逐级检查并创建不存在的目录。
      */
@@ -256,6 +370,44 @@ public class WebDAVStorageAdapter implements StorageAdapter {
             if (!sardine.exists(dirUrl)) {
                 throw e;
             }
+        }
+    }
+
+    // ═══════════════════════════════════════
+    //  连通性测试
+    // ═══════════════════════════════════════
+
+    @Override
+    public ConnectionTestResult testConnection(StorageNode node) {
+        try {
+            Sardine sardine = buildClient(node);
+            String baseUrl = resolveBaseUrl(node);
+            // 确保 URL 以 / 结尾
+            if (!baseUrl.endsWith("/")) baseUrl = baseUrl + "/";
+
+            // 方式一：尝试 exists
+            try {
+                boolean exists = sardine.exists(baseUrl);
+                if (exists) {
+                    log.info("[WebDAVStorageAdapter] testConnection OK: {}", baseUrl);
+                    return ConnectionTestResult.ok("连接成功，路径可访问");
+                }
+            } catch (Exception ignored) {
+                // exists 失败，尝试方式二
+            }
+
+            // 方式二：尝试 listFiles（某些 WebDAV 服务器不支持 HEAD/PROPFIND 根路径）
+            try {
+                List<DavResource> resources = sardine.list(baseUrl);
+                log.info("[WebDAVStorageAdapter] testConnection OK (via list): {}", baseUrl);
+                return ConnectionTestResult.ok("连接成功，路径可访问（" + resources.size() + " 个资源）");
+            } catch (Exception e) {
+                log.error("[WebDAVStorageAdapter] testConnection failed for {}", baseUrl, e);
+                return ConnectionTestResult.fail("连接失败: " + e.getMessage());
+            }
+        } catch (Exception e) {
+            log.error("[WebDAVStorageAdapter] testConnection failed (config error)", e);
+            return ConnectionTestResult.fail("配置错误: " + e.getMessage());
         }
     }
 }

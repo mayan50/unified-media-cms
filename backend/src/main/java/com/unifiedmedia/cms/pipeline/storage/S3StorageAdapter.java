@@ -302,6 +302,52 @@ public class S3StorageAdapter implements StorageAdapter {
     //  辅助方法
     // ═══════════════════════════════════════
 
+    // ═══════════════════════════════════════
+    //  连通性测试与桶管理
+    // ═══════════════════════════════════════
+
+    @Override
+    public ConnectionTestResult testConnection(StorageNode node) {
+        try (S3Client s3 = buildClient(node)) {
+            String bucket = getBucket(node);
+            boolean exists = s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build()) != null;
+            if (exists) {
+                log.info("[S3StorageAdapter] testConnection OK: bucket={}", bucket);
+                return ConnectionTestResult.ok("连接成功，桶 " + bucket + " 已存在", true);
+            }
+            // headBucket 不抛异常就表示桶存在
+            return ConnectionTestResult.ok("连接成功，桶 " + bucket + " 已存在", true);
+        } catch (NoSuchBucketException e) {
+            String bucket = getBucket(node);
+            log.warn("[S3StorageAdapter] testConnection: bucket {} does not exist", bucket);
+            return ConnectionTestResult.fail("桶 " + bucket + " 不存在，请勾选'自动创建桶'或手动创建", false);
+        } catch (Exception e) {
+            log.error("[S3StorageAdapter] testConnection failed", e);
+            return ConnectionTestResult.fail("连接失败: " + e.getMessage());
+        }
+    }
+
+    @Override
+    public boolean ensureBucket(StorageNode node) {
+        String bucket = getBucket(node);
+        try (S3Client s3 = buildClient(node)) {
+            // 先检查桶是否存在
+            try {
+                s3.headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+                log.info("[S3StorageAdapter] Bucket already exists: {}", bucket);
+                return false; // 已存在，未新创建
+            } catch (NoSuchBucketException e) {
+                // 桶不存在，创建它
+                s3.createBucket(CreateBucketRequest.builder().bucket(bucket).build());
+                log.info("[S3StorageAdapter] Bucket created: {}", bucket);
+                return true; // 新创建
+            }
+        } catch (Exception e) {
+            log.error("[S3StorageAdapter] ensureBucket failed for bucket={}", bucket, e);
+            throw new RuntimeException("创建桶失败: " + bucket + " - " + e.getMessage(), e);
+        }
+    }
+
     private String resolveKey(StorageNode node, String path) {
         if (path.startsWith("s3://")) {
             // 已经是完整 S3 URI，提取 key 部分

@@ -153,7 +153,23 @@ async function doRetry() {
   retrying.value = true
   try {
     await retryTask(route.params.id as string)
-    toast.success(t('workshop.retrySuccess'))
+    toast.info(t('workshop.retryStarted'))
+    // 轮询等任务到达终态（SUCCESS / FAILED / PENDING_ARBITRATION / SKIPPED）
+    const terminalStatuses = ['SUCCESS', 'FAILED', 'PENDING_ARBITRATION', 'SKIPPED']
+    for (let i = 0; i < 30; i++) {
+      await new Promise(r => setTimeout(r, 1000))
+      try {
+        const { data } = await getTaskDetail(route.params.id as string)
+        applyTaskData(data)
+        if (terminalStatuses.includes(task.value?.status || '')) break
+      } catch { /* keep polling */ }
+    }
+    // 终态提示
+    if (task.value?.status === 'FAILED') {
+      toast.error(task.value.errorMessage || t('workshop.retryFailed'))
+    } else if (task.value?.status === 'SUCCESS') {
+      toast.success(t('workshop.retrySuccess'))
+    }
   } catch { toast.error(t('workshop.retryFailed')) }
   finally { retrying.value = false }
 }
@@ -261,7 +277,10 @@ function connectWs(taskId: string) {
         nodeLogs.value.push(log)
       }
     } else if (event.type === 'statusChanged') {
-      if (task.value) task.value.status = event.status
+      if (task.value) {
+        task.value.status = event.status
+        task.value.errorMessage = event.errorMessage || null
+      }
     } else if (event.type === 'scrapeStatusChanged') {
       if (task.value) task.value.scrapeStatus = event.scrapeStatus
     }
@@ -274,22 +293,30 @@ loadRefData()
 
 <template>
   <div class="rd-page">
-    <div class="rd-top">
-      <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/pipeline/tasks')" />
-      <span class="text-caption text-disabled ml-2">{{ t('workshop.tasks') }}</span>
-      <v-spacer />
-      <template v-if="allJobTasks.length > 1">
-        <v-btn size="small" variant="text" :disabled="!prevTask"
-          @click="prevTask && router.push(`/workshop/pipeline/tasks/${prevTask.id}`)">
-          <v-icon icon="mdi-chevron-left" size="18" class="mr-1" />
-          <span class="nav-task-name">{{ truncateFileName(taskDisplayName(prevTask)) }}</span>
-        </v-btn>
-        <v-btn size="small" variant="text" :disabled="!nextTask"
-          @click="nextTask && router.push(`/workshop/pipeline/tasks/${nextTask.id}`)">
-          <span class="nav-task-name">{{ truncateFileName(taskDisplayName(nextTask)) }}</span>
-          <v-icon icon="mdi-chevron-right" size="18" class="ml-1" />
-        </v-btn>
-      </template>
+    <!-- 面包屑 -->
+    <div class="page-breadcrumb">
+      <button class="breadcrumb-back-btn" @click="router.push('/workshop/pipeline/tasks')">
+        <v-icon icon="mdi-chevron-left" size="20" />
+      </button>
+      <span class="breadcrumb-item" @click="router.push('/workshop/templates')">{{ t('nav.workshop') }}</span>
+      <v-icon icon="mdi-chevron-right" size="14" class="breadcrumb-sep" />
+      <span class="breadcrumb-item" @click="router.push('/workshop/pipeline/tasks')">{{ t('nav.tasks') }}</span>
+      <v-icon icon="mdi-chevron-right" size="14" class="breadcrumb-sep" />
+      <span class="breadcrumb-current">{{ truncateFileName(task?.filePath || '') }}</span>
+    </div>
+
+    <!-- 任务切换 -->
+    <div v-if="allJobTasks.length > 1" class="rd-nav-row">
+      <v-btn size="small" variant="text" :disabled="!prevTask"
+        @click="prevTask && router.push(`/workshop/pipeline/tasks/${prevTask.id}`)">
+        <v-icon icon="mdi-chevron-left" size="18" class="mr-1" />
+        <span class="nav-task-name">{{ truncateFileName(taskDisplayName(prevTask)) }}</span>
+      </v-btn>
+      <v-btn size="small" variant="text" :disabled="!nextTask"
+        @click="nextTask && router.push(`/workshop/pipeline/tasks/${nextTask.id}`)">
+        <span class="nav-task-name">{{ truncateFileName(taskDisplayName(nextTask)) }}</span>
+        <v-icon icon="mdi-chevron-right" size="18" class="ml-1" />
+      </v-btn>
     </div>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" />
@@ -327,7 +354,7 @@ loadRefData()
               :disabled="task.status === 'RUNNING'" :loading="retrying" @click="doRetry" />
             <v-btn icon="mdi-delete" size="small" variant="tonal" color="error"
               :loading="deleting" @click="deleteDialog = true" />
-            <span class="stb" :style="{ background: ts(task.status).color }">{{ ts(task.status).label }}</span>
+            <span class="stb" :style="{ background: ts(task.status).color }" :title="task.errorMessage || ''">{{ ts(task.status).label }}</span>
             <span v-if="task.scrapeStatus && task.scrapeStatus !== 'PENDING'" class="stb scrape-status"
               :class="task.scrapeStatus">{{ ss(task.scrapeStatus).label }}</span>
           </div>
@@ -445,8 +472,30 @@ loadRefData()
 
 <style scoped>
 .rd-page { height: 100%; overflow: auto; padding: 16px 24px 24px; }
-.rd-top { display: flex; align-items: center; margin-bottom: 12px; }
+.rd-nav-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; justify-content: flex-end; }
 .nav-task-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+
+/* 面包屑复用样式 */
+.page-breadcrumb {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 12px;
+  font-size: 13px; color: rgb(var(--v-theme-on-surface-variant));
+}
+.breadcrumb-back-btn {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: rgb(var(--v-theme-surface-variant));
+  border: 1px solid rgb(var(--v-theme-border-color));
+  display: flex; align-items: center; justify-content: center;
+  color: rgb(var(--v-theme-on-surface)); transition: all 0.2s;
+  margin-right: 4px; cursor: pointer;
+}
+.breadcrumb-back-btn:hover { background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-on-background)); }
+.breadcrumb-item { cursor: pointer; transition: color 0.2s; }
+.breadcrumb-item:hover { color: rgb(var(--v-theme-on-background)); }
+.breadcrumb-sep { opacity: 0.35; }
+.breadcrumb-current {
+  color: rgb(var(--v-theme-on-background)); font-weight: 500;
+  max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 
 /* ====== Header ====== */
 .rd-hero {
@@ -521,6 +570,7 @@ loadRefData()
 .rd-detail-value.err { color: rgb(var(--v-theme-error)); }
 
 /* Status badge */
-.stb { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: var(--text-primary); }
+.stb { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: var(--text-primary); cursor: default; }
+.stb[title]:hover { cursor: help; }
 .stb.scrape-status { background: rgba(240,168,64,.2); color: var(--warning); font-size: 10px; margin-left: 4px; }
 </style>

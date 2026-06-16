@@ -2,6 +2,7 @@ package com.unifiedmedia.cms.pipeline.engine;
 
 import com.unifiedmedia.cms.entity.PipelineJob;
 import com.unifiedmedia.cms.entity.PipelineTask;
+import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.core.annotation.NodeDef;
 import com.unifiedmedia.cms.pipeline.executor.VfsSaveExecutor;
@@ -10,15 +11,20 @@ import com.unifiedmedia.cms.pipeline.mapper.MediaDetailDraftMapper;
 import com.unifiedmedia.cms.pipeline.orchestrator.PipelineOrchestrator;
 import com.unifiedmedia.cms.pipeline.payload.NodeExecutionResult;
 import com.unifiedmedia.cms.plugin.NodeRegistry;
+import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
+import com.unifiedmedia.cms.pipeline.spi.PipelineEventListener;
+import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.repository.PipelineJobRepository;
 import com.unifiedmedia.cms.repository.BookDetailRepository;
 import com.unifiedmedia.cms.repository.PipelineTaskRepository;
+import com.unifiedmedia.cms.repository.StorageNodeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.file.Path;
 import java.util.*;
 
 /**
@@ -43,27 +49,56 @@ public class PipelineFileTaskLifecycleManager {
     private final MediaDetailDraftMapper mediaDetailDraftMapper;
     private final BookDetailRepository bookDetailRepository;
     private final TransactionTemplate txTemplate;
+    private final StorageAdapterRegistry storageAdapterRegistry;
+    private final StorageNodeRepository storageNodeRepository;
+    private final List<PipelineEventListener> eventListeners;
 
     public void executeFilePipeline(UUID jobId, VfsFile file, Map<String, Object> globalConfigs,
                                      List<Map<String, Object>> graphNodes, List<String> sortedNodeIds,
                                      Map<String, PipelineNode> nodeMap) {
-        log.info("[LifecycleManager] Processing file: {}", file.getFileName());
+        log.info("[LifecycleManager] Processing file: {} (localPath={}, providerType={})",
+                file.getFileName(), file.getLocalPath(), file.getProviderType());
         PipelineTaskContext ctx = null;
         try {
+            // ★ 关键前置步骤：将远端文件下载到本地沙盒
+            ensureFileDownloaded(file);
+
+            // ★ 计算内容指纹（MD5），供入库去重使用
+            computeContentHash(file);
+
             ctx = contextFactory.buildContext(jobId, file, globalConfigs);
             logManager.saveStartLog(ctx.getTaskId(), jobId, ctx, "系统前置检查完成，源文件已就绪");
 
             List<PipelineNode> plan = buildExecutionPlan(graphNodes, sortedNodeIds, nodeMap);
-            List<NodeExecutionResult> results = orchestrator.run(plan, graphNodes, sortedNodeIds, nodeMap, ctx);
+            // 实时回调：每完成一个节点就写数据库 + 推送 WS，前端可实时看到进度
+            final PipelineTaskContext ctxRef = ctx;
+            java.util.function.Consumer<NodeExecutionResult> onNodeCompleted = result ->
+                    logManager.saveSingleNodeResult(jobId, ctxRef, result);
+            List<NodeExecutionResult> results = orchestrator.run(plan, graphNodes, sortedNodeIds, nodeMap, ctx, onNodeCompleted);
 
             // 执行落盘指令（如果有）
             vfsSaveExecutor.executeAll(ctx);
 
-            logManager.saveNodeResults(jobId, ctx, results);
             logManager.saveFinalStatus(jobId, ctx);
         } catch (Exception e) {
             log.error("[LifecycleManager] PipelineTask failed for file: {}", file.getFileName(), e);
-            if (ctx != null) logManager.saveFailLog(ctx.getTaskId(), e.getMessage());
+            if (ctx != null) {
+                logManager.saveFailLog(ctx.getTaskId(), e.getMessage());
+            } else {
+                // 文件下载失败等场景：ctx 尚未创建，通过 filePath 查找 Task 并更新状态 + 推送 WS 通知
+                String remotePath = file.getRemotePath();
+                if (remotePath != null) {
+                    taskRepository.findByJobIdAndFilePath(jobId, remotePath).ifPresent(t -> {
+                        t.setStatus(PipelineTaskStatus.FAILED.name());
+                        t.setErrorMessage(e.getMessage());
+                        taskRepository.save(t);
+                        // 触发 WS 事件通知
+                        for (var listener : eventListeners) {
+                            listener.onTaskStatusChanged(t.getId(), jobId, PipelineTaskStatus.FAILED.name(), e.getMessage());
+                        }
+                    });
+                }
+            }
         } finally {
             // 清理沙盒
             if (ctx != null) cleanSandbox(ctx);
@@ -138,16 +173,31 @@ public class PipelineFileTaskLifecycleManager {
             return;
         }
 
+        // 确保远端文件已下载到本地沙盒（与 executeFilePipeline 一致）
+        VfsFile targetFile = PipelineTaskContext.getTarget(ctx);
+        if (targetFile != null) {
+            try {
+                ensureFileDownloaded(targetFile);
+                computeContentHash(targetFile);
+            } catch (Exception e) {
+                log.error("[LifecycleManager] Failed to download file for resume task {}: {}", taskId, e.getMessage());
+                logManager.saveFailLog(taskId, "文件下载失败: " + e.getMessage());
+                cleanSandbox(ctx);
+                return;
+            }
+        }
+
         // Execute resume
         try {
             String lastCompletedNode = task.getLastCompletedNode();
+            java.util.function.Consumer<NodeExecutionResult> onNodeCompleted = result ->
+                    logManager.saveSingleNodeResult(jobId, ctx, result);
             List<NodeExecutionResult> results = orchestrator.resume(
-                    plan, parsed.nodes(), parsed.sorted(), nodeMap, ctx, lastCompletedNode);
+                    plan, parsed.nodes(), parsed.sorted(), nodeMap, ctx, lastCompletedNode, onNodeCompleted);
 
             // 执行落盘指令（如果有）
             vfsSaveExecutor.executeAll(ctx);
 
-            logManager.saveNodeResults(jobId, ctx, results);
             logManager.saveFinalStatus(jobId, ctx);
 
             log.info("[LifecycleManager] PipelineTask {} resumed successfully", taskId);
@@ -162,14 +212,21 @@ public class PipelineFileTaskLifecycleManager {
     private List<PipelineNode> buildExecutionPlan(List<Map<String, Object>> graphNodes,
                                                    List<String> sortedNodeIds,
                                                    Map<String, PipelineNode> nodeMap) {
+        log.debug("[buildExecutionPlan] sortedNodeIds={}, nodeMap keys={}, graphNodes count={}",
+                sortedNodeIds, nodeMap.keySet(), graphNodes.size());
+
         List<PipelineNode> plan = new ArrayList<>();
         for (String nodeId : sortedNodeIds) {
             String nodeName = findNodeName(graphNodes, nodeId);
             PipelineNode node = nodeMap.get(nodeName);
+            log.debug("[buildExecutionPlan] nodeId={}, nodeName={}, nodeFound={}, isSystemOrInput={}",
+                    nodeId, nodeName, (node != null), (node != null ? isSystemOrInputNode(node) : "N/A"));
             if (node != null && !isSystemOrInputNode(node)) {
                 plan.add(node);
             }
         }
+        log.debug("[buildExecutionPlan] final plan size={}, plan names={}",
+                plan.size(), plan.stream().map(n -> NodeMetaReader.getNodeName(n)).toList());
         return plan;
     }
 
@@ -185,6 +242,67 @@ public class PipelineFileTaskLifecycleManager {
     private String findNodeName(List<Map<String, Object>> nodes, String id) {
         return nodes.stream().filter(n -> id.equals(n.get("id")))
                 .map(n -> (String) n.get("name")).findFirst().orElse(id);
+    }
+
+    /**
+     * 确保远端文件已下载到本地沙盒。
+     * <p>
+     * 对于 WebDAV/S3 等远端存储的文件，节点需要本地路径才能读取内容。
+     * 如果 localPath 已存在（本地存储零拷贝），则跳过下载。
+     */
+    private void ensureFileDownloaded(VfsFile file) {
+        // 本地文件：localPath 已存在，零拷贝，无需下载
+        if (file.getLocalPath() != null && !file.getLocalPath().isBlank()) {
+            log.info("[LifecycleManager] File already local: {}", file.getLocalPath());
+            return;
+        }
+
+        // 远端文件：需要下载到沙盒
+        if (file.getStorageNodeId() == null) {
+            log.warn("[LifecycleManager] File has no storageNodeId, cannot download: {}", file.getFileName());
+            return;
+        }
+
+        StorageNode storageNode = storageNodeRepository.findById(file.getStorageNodeId()).orElse(null);
+        if (storageNode == null) {
+            log.error("[LifecycleManager] StorageNode not found: {}", file.getStorageNodeId());
+            return;
+        }
+
+        try {
+            StorageAdapter adapter = storageAdapterRegistry.getAdapter(storageNode.getProviderType());
+            Path localPath = adapter.downloadToSandbox(storageNode, file, "pipeline-" + UUID.randomUUID().toString().substring(0, 8));
+            file.setLocalPath(localPath.toString());
+            log.info("[LifecycleManager] Downloaded remote file to sandbox: {} → {}", file.getFileName(), localPath);
+        } catch (Exception e) {
+            log.error("[LifecycleManager] Failed to download file {} from storage node {}: {}",
+                    file.getFileName(), file.getStorageNodeId(), e.getMessage(), e);
+            throw new RuntimeException("文件下载失败: " + file.getFileName(), e);
+        }
+    }
+
+    /**
+     * 计算文件内容指纹（MD5），挂载到 VfsFile.contentHash。
+     * <p>
+     * 小文件(≤16MB)全量计算，大文件采样前4KB+中间4KB+后4KB+文件大小。
+     * 计算失败不阻塞流程，仅记录警告。
+     */
+    private void computeContentHash(VfsFile file) {
+        if (file.getContentHash() != null) {
+            log.debug("[LifecycleManager] Content hash already computed: {}", file.getFileName());
+            return;
+        }
+        if (file.getLocalPath() == null || file.getLocalPath().isBlank()) {
+            log.debug("[LifecycleManager] No local path, skip content hash: {}", file.getFileName());
+            return;
+        }
+        try {
+            String hash = DigestUtil.computeContentHash(Path.of(file.getLocalPath()));
+            file.setContentHash(hash);
+            log.info("[LifecycleManager] Content hash computed: {} → {}", file.getFileName(), hash);
+        } catch (Exception e) {
+            log.warn("[LifecycleManager] Failed to compute content hash for {}: {}", file.getFileName(), e.getMessage());
+        }
     }
 
     /**

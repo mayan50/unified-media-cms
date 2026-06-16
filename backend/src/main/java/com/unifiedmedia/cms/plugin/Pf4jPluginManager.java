@@ -31,6 +31,10 @@ public class Pf4jPluginManager extends DefaultPluginManager {
     }
 
     public int reloadAllPlugins() {
+        // 先从 NodeRegistry 注销所有插件节点，防止重复注册
+        for (String pluginId : getPlugins().stream().map(pw -> pw.getPluginId()).toList()) {
+            nodeRegistry.unregisterPluginNodes(pluginId);
+        }
         unloadPlugins();
         loadPlugins();
         startPlugins();

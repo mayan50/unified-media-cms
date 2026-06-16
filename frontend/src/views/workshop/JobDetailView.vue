@@ -25,14 +25,14 @@ const pageSize = ref(20)
 const searchQuery = ref('')
 const statusFilter = ref('')
 
-const statusList = [
-  { title: computed(() => t('common.all')), value: '' },
-  { title: computed(() => t('workshop.taskStatusPending')), value: 'PENDING' },
-  { title: computed(() => t('workshop.taskStatusRunning')), value: 'RUNNING' },
-  { title: computed(() => t('workshop.taskStatusSuccess')), value: 'SUCCESS' },
-  { title: computed(() => t('workshop.taskStatusFailed')), value: 'FAILED' },
-  { title: computed(() => t('workshop.taskStatusSkipped')), value: 'SKIPPED' },
-]
+const statusList = computed(() => [
+  { title: t('common.all'), value: '' },
+  { title: t('workshop.taskStatusPending'), value: 'PENDING' },
+  { title: t('workshop.taskStatusRunning'), value: 'RUNNING' },
+  { title: t('workshop.taskStatusSuccess'), value: 'SUCCESS' },
+  { title: t('workshop.taskStatusFailed'), value: 'FAILED' },
+  { title: t('workshop.taskStatusSkipped'), value: 'SKIPPED' },
+])
 function sc(s: string) { return getTaskStatusConfig(s) }
 
 const nodeLabels = ref<Record<string, string>>({})
@@ -96,11 +96,11 @@ async function doRetryTask(taskId: string) {
 function connectWs() {
   wsConnect(`/topic/job/${jobId}`, (event: WsEvent) => {
     if (event.type === 'nodeLog' && event.taskId) {
-      const t = tasks.value.find(x => x.id === event.taskId)
-      if (t) t.lastCompletedNode = event.data?.nodeLabel || event.data?.nodeName
+      const task = tasks.value.find(x => x.id === event.taskId)
+      if (task) task.lastCompletedNode = event.data?.nodeLabel || event.data?.nodeName
     } else if (event.type === 'taskStatusChanged' && event.taskId) {
-      const t = tasks.value.find(x => x.id === event.taskId)
-      if (t) t.status = event.status
+      const task = tasks.value.find(x => x.id === event.taskId)
+      if (task) task.status = event.status
     } else if (event.type === 'jobStatusChanged') {
       if (job.value) job.value.status = event.status
     } else if (event.type === 'logsCleared' && event.taskId) {
@@ -121,10 +121,16 @@ onMounted(async () => { await loadData(); connectWs() })
     <v-progress-linear v-if="loading" indeterminate color="primary" />
 
     <template v-if="job">
-      <!-- Top bar -->
-      <div class="jd-top">
-        <v-btn icon="mdi-arrow-left" size="small" variant="plain" @click="router.push('/workshop/pipeline/jobs')" />
-        <span class="text-caption text-disabled ml-2">{{ t('workshop.jobDetail') }}</span>
+      <!-- 面包屑 -->
+      <div class="page-breadcrumb">
+        <button class="breadcrumb-back-btn" @click="router.push('/workshop/pipeline/jobs')">
+          <v-icon icon="mdi-chevron-left" size="20" />
+        </button>
+        <span class="breadcrumb-item" @click="router.push('/workshop/templates')">{{ t('nav.workshop') }}</span>
+        <v-icon icon="mdi-chevron-right" size="14" class="breadcrumb-sep" />
+        <span class="breadcrumb-item" @click="router.push('/workshop/pipeline/jobs')">{{ t('nav.jobs') }}</span>
+        <v-icon icon="mdi-chevron-right" size="14" class="breadcrumb-sep" />
+        <span class="breadcrumb-current">{{ job.name }}</span>
       </div>
 
       <div class="jd-body">
@@ -156,7 +162,7 @@ onMounted(async () => { await loadData(); connectWs() })
               <v-btn icon="mdi-delete" size="small" variant="tonal" color="error"
                 :loading="actionLoading === 'delete'"
                 @click="doAction('delete', () => deleteJob(jobId, { deleteAssets: false, deleteSourceFiles: false }))" />
-              <span class="stb" :style="{ background: sc(job.status).color }">{{ sc(job.status).label }}</span>
+              <span class="stb" :style="{ background: sc(job.status).color }" :title="job.errorMessage || ''">{{ sc(job.status).label }}</span>
             </div>
           </div>
 
@@ -229,26 +235,26 @@ onMounted(async () => { await loadData(); connectWs() })
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="t in filteredTasks" :key="t.id" class="jd-tr">
+                <tr v-for="task in filteredTasks" :key="task.id" class="jd-tr">
                   <td>
-                    <span class="stb" :style="{ background: sc(t.status).color }">{{ sc(t.status).label }}</span>
-                    <span v-if="t.scrapeStatus && t.scrapeStatus !== 'PENDING'" class="stb scrape-status">{{ t.scrapeStatus }}</span>
+                    <span class="stb" :style="{ background: sc(task.status).color }" :title="task.errorMessage || ''">{{ sc(task.status).label }}</span>
+                    <span v-if="task.scrapeStatus && task.scrapeStatus !== 'PENDING'" class="stb scrape-status">{{ task.scrapeStatus }}</span>
                   </td>
                   <td>
-                    <a class="jd-task-link" @click="router.push(`/workshop/pipeline/tasks/${t.id}`)">
-                      {{ t.filePath?.split('/').pop() || t.filePath || '-' }}
+                    <a class="jd-task-link" @click="router.push(`/workshop/pipeline/tasks/${task.id}`)">
+                      {{ task.filePath?.split('/').pop() || task.filePath || '-' }}
                     </a>
                   </td>
-                  <td class="text-caption text-disabled">{{ nodeLabel(t.lastCompletedNode) || t('workshop.notStarted') }}</td>
-                  <td class="text-caption text-disabled">{{ fmtShort(t.updatedAt) || fmtShort(t.createdAt) }}</td>
+                  <td class="text-caption text-disabled">{{ nodeLabel(task.lastCompletedNode) || t('workshop.notStarted') }}</td>
+                  <td class="text-caption text-disabled">{{ fmtShort(task.updatedAt) || fmtShort(task.createdAt) }}</td>
                   <td>
-                    <v-btn v-if="t.status === 'PENDING_ARBITRATION'" icon="mdi-gavel" size="x-small" variant="text" color="warning"
-                      @click="router.push(`/workshop/pipeline/tasks/${t.id}`)" />
-                    <v-btn v-else-if="t.status === 'FAILED'" icon="mdi-refresh" size="x-small" variant="text" color="warning"
-                      :loading="actionLoading === 'retry-' + t.id"
-                      @click="doRetryTask(t.id)" />
+                    <v-btn v-if="task.status === 'PENDING_ARBITRATION'" icon="mdi-gavel" size="x-small" variant="text" color="warning"
+                      @click="router.push(`/workshop/pipeline/tasks/${task.id}`)" />
+                    <v-btn v-else-if="task.status === 'FAILED'" icon="mdi-refresh" size="x-small" variant="text" color="warning"
+                      :loading="actionLoading === 'retry-' + task.id"
+                      @click="doRetryTask(task.id)" />
                     <v-btn v-else icon="mdi-dots-vertical" size="x-small" variant="text"
-                      @click="router.push(`/workshop/pipeline/tasks/${t.id}`)" />
+                      @click="router.push(`/workshop/pipeline/tasks/${task.id}`)" />
                   </td>
                 </tr>
                 <tr v-if="!filteredTasks.length">
@@ -271,6 +277,28 @@ onMounted(async () => { await loadData(); connectWs() })
 
 <style scoped>
 .jd-page { height: 100%; overflow: auto; padding: 16px 24px 24px; background: rgb(var(--v-theme-background)); }
+
+/* 面包屑复用样式 */
+.page-breadcrumb {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 16px;
+  font-size: 13px; color: rgb(var(--v-theme-on-surface-variant));
+}
+.breadcrumb-back-btn {
+  width: 32px; height: 32px; border-radius: 8px;
+  background: rgb(var(--v-theme-surface-variant));
+  border: 1px solid rgb(var(--v-theme-border-color));
+  display: flex; align-items: center; justify-content: center;
+  color: rgb(var(--v-theme-on-surface)); transition: all 0.2s;
+  margin-right: 4px; cursor: pointer;
+}
+.breadcrumb-back-btn:hover { background: rgb(var(--v-theme-surface)); color: rgb(var(--v-theme-on-background)); }
+.breadcrumb-item { cursor: pointer; transition: color 0.2s; }
+.breadcrumb-item:hover { color: rgb(var(--v-theme-on-background)); }
+.breadcrumb-sep { opacity: 0.35; }
+.breadcrumb-current {
+  color: rgb(var(--v-theme-on-background)); font-weight: 500;
+  max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .jd-top { display: flex; align-items: center; margin-bottom: 16px; }
 
 .jd-body { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
@@ -322,6 +350,7 @@ onMounted(async () => { await loadData(); connectWs() })
 .jd-pagination { display: flex; justify-content: flex-end; margin-top: 12px; }
 
 /* Status badge */
-.stb { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: var(--text-primary); white-space: nowrap; }
+.stb { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: var(--text-primary); white-space: nowrap; cursor: default; }
+.stb[title]:hover { cursor: help; }
 .stb.scrape-status { background: rgba(240,168,64,.2); color: var(--warning); font-size: 9px; margin-left: 4px; }
 </style>

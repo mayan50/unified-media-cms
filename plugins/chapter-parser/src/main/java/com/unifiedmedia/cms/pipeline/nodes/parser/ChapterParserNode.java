@@ -18,8 +18,8 @@ import java.util.stream.Collectors;
  * 章节目录解析节点 — 从 TXT 文件中提取：
  * 1. 书名（文件头常见的《xxx》格式）
  * 2. 作者（文件头常见的 作者：xxx / Author: xxx）
- * 3. 简介/文案（文件头开篇内容摘要）
- * 4. 完整章节目录（支持 20+ 种章节格式）
+ * 3. 完整章节目录（支持 20+ 种章节格式）
+ * 注意：不再提取简介（summary），该字段由刮削节点或 BookTextAnalyzerNode 产出。
  */
 @Slf4j
 @Extension
@@ -129,12 +129,8 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
             log.info("[ChapterParserNode] Found author: {}", author);
         }
 
-        // 5. 简介作为摘要
-        if (!introText.isBlank()) {
-            String summary = introText.length() > 2000 ? introText.substring(0, 2000) : introText;
-            context.getAssetDraft().setSummary(summary);
-            log.info("[ChapterParserNode] Extracted intro: {} chars", summary.length());
-        }
+        // 5. 简介不再写入 Draft.summary — 由刮削节点或 BookTextAnalyzerNode 产出高质量简介
+        // rawIntro 不保留（BookTextAnalyzerNode 会读全文，冗余）
 
         // 6. 输出章节列表到 data 总线，供 FormatConverter 消费；同时写入 draft 供同步器落库
         for (ChapterInfo ch : chapters) {
@@ -147,10 +143,6 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
         else context.addLog("warn", "未提取到书名");
         if (author != null) context.addLog("ok", "提取作者: " + author);
         else context.addLog("warn", "未提取到作者");
-        if (!introText.isBlank()) {
-            String preview = introText.length() > 80 ? introText.substring(0, 80) + "..." : introText;
-            context.addLog("ok", "提取简介: " + introText.length() + " 字符 (前" + Math.min(80, introText.length()) + "字: " + preview + ")");
-        } else context.addLog("warn", "未提取到简介");
         context.addLog("ok", "章节解析完成: " + chapters.size() + "章");
         log.info("[ChapterParserNode] Found {} chapters, intro={} chars, title={}", chapters.size(), introText.length(), title);
     }
@@ -172,18 +164,31 @@ public class ChapterParserNode extends BaseProcessingNode implements EntityDataO
         if (base.isBlank()) return new ParsedFilename(null, null);
 
         // 1. 书名_作者_字数 / 书名_作者
+        // 注意：下划线也可能是作者笔名的一部分（如 "蓝_汐"），
+        // 需要判断分割是否合理：如果书名以 》」』 等结束，说明下划线是分隔符；
+        // 如果书名不以这些符号结束，下划线可能是笔名的一部分
         if (base.contains("_")) {
             String[] parts = base.split("_");
             if (parts.length >= 2) {
                 String t = parts[0].trim();
                 String a = parts[1].trim();
-                // 第三段如果全是数字就当字数忽略
-                if (a.matches("\\d+万?") || a.matches("\\d+[千百万]?")) {
-                    // 第二部分是字数，不是作者
-                } else if (!a.isBlank() && !a.matches("\\d+")) {
-                    return new ParsedFilename(unifyQuiet(t, parts[0]), a);
+                // 判断下划线是否为分隔符：书名应以 闭括号类符号结尾，
+                // 或第二段应以 "作者"/"著" 等标识开头
+                boolean isLikelySeparator = t.endsWith("》") || t.endsWith("」") || t.endsWith("』")
+                        || t.endsWith(")") || t.endsWith("）") || t.endsWith("]")
+                        || t.endsWith("】") || t.endsWith("}")
+                        || a.startsWith("作者") || a.startsWith("著");
+                if (isLikelySeparator) {
+                    // 第三段如果全是数字就当字数忽略
+                    if (a.matches("\\d+万?") || a.matches("\\d+[千百万]?")) {
+                        // 第二部分是字数，不是作者
+                    } else if (!a.isBlank() && !a.matches("\\d+")) {
+                        return new ParsedFilename(unifyQuiet(t, parts[0]), a);
+                    }
+                    return new ParsedFilename(unifyQuiet(t, parts[0]), null);
                 }
-                return new ParsedFilename(unifyQuiet(t, parts[0]), null);
+                // 下划线可能是笔名的一部分，不拆分
+                // 整个 base 作为书名，作者留空（后续由 LLM 分析提取）
             }
         }
 

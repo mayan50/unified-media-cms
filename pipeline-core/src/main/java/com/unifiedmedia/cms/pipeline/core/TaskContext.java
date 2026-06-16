@@ -68,6 +68,25 @@ public interface TaskContext {
     void addLog(String level, String message);
     List<String> drainLogs();
 
+    // ── 扩展服务注册（主程序注入，插件消费）──
+
+    /**
+     * 获取主程序提供的扩展服务实例。
+     * <p>
+     * 典型用途：插件节点通过此方法获取 LLM 调用能力、词表服务等，
+     * 无需依赖 Spring 注入或静态单例，避免 PF4J 热重载时的内存泄漏。
+     *
+     * @param serviceType 服务接口的 Class 对象
+     * @param <T>         服务接口类型
+     * @return 服务实例；未注册时返回 null
+     */
+    <T> T getExtensionService(Class<T> serviceType);
+
+    /**
+     * 注册扩展服务（由上下文工厂调用，节点不应调用此方法）。
+     */
+    <T> void registerService(Class<T> serviceType, T service);
+
     // ── 错误收集 ──
 
     void addError(String message);

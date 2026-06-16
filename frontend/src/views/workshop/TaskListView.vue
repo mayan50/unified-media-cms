@@ -25,6 +25,45 @@ const deleteTaskId = ref('')
 const deleteAssetOpt = ref(true)
 const deleteSourceOpt = ref(false)
 
+// ─── Selection ───
+const selectedIds = ref<Set<string>>(new Set())
+const selectMode = computed(() => selectedIds.value.size > 0)
+
+function toggleSelect(id: string, e?: MouseEvent) {
+  if (e) { e.stopPropagation(); e.preventDefault() }
+  if (selectedIds.value.has(id)) selectedIds.value.delete(id)
+  else selectedIds.value.add(id)
+}
+function isSelected(id: string) { return selectedIds.value.has(id) }
+
+const isAllSelected = computed(() => tasks.value.length > 0 && tasks.value.every(t => selectedIds.value.has(t.id)))
+const isPartialSelected = computed(() => !isAllSelected.value && tasks.value.some(t => selectedIds.value.has(t.id)))
+
+function toggleSelectAll() {
+  if (isAllSelected.value) { selectedIds.value.clear() }
+  else { tasks.value.forEach(t => selectedIds.value.add(t.id)) }
+}
+function clearSelection() { selectedIds.value.clear() }
+
+// ─── Batch actions ───
+const batchMenu = ref(false)
+const batchDeleting = ref(false)
+const confirmBatchDeleteVisible = ref(false)
+
+async function doBatchDelete() {
+  batchDeleting.value = true
+  try {
+    const ids = Array.from(selectedIds.value)
+    // 逐个删除（后端暂无批量删除 API）
+    await Promise.all(ids.map(id => deleteTask(id, true, false)))
+    showToast(i18nT('library.deleteNAssets', { count: ids.length }))
+    selectedIds.value.clear()
+    confirmBatchDeleteVisible.value = false
+    fetchTasks()
+  } catch { showToast(i18nT('toast.deleteFailed'), 'error') }
+  finally { batchDeleting.value = false }
+}
+
 // Toast
 const toastMsg = ref('')
 const toastType = ref<'success' | 'error'>('success')
@@ -114,7 +153,34 @@ const tableHeaders = [
         <v-text-field v-model="searchKeyword" :placeholder="i18nT('workshop.searchFileName')" prepend-inner-icon="mdi-magnify" density="compact" hide-details clearable style="width:200px" @keyup.enter="onSearch" @click:clear="onSearch" />
         <v-select v-model="filterStatus" :items="statusItems" multiple chips :placeholder="i18nT('common.status')" density="compact" hide-details clearable style="width:140px" @update:model-value="onSearch" />
       </div>
-      <span class="text-caption text-disabled">{{ totalItems }} {{ i18nT('settings.items') }}</span>
+      <div class="page-toolbar-right">
+        <!-- 全选 + 批量操作 -->
+        <v-checkbox
+          :model-value="isAllSelected"
+          :indeterminate="isPartialSelected"
+          density="compact"
+          hide-details
+          color="primary"
+          @click.stop="toggleSelectAll"
+          :title="i18nT('common.all')"
+          class="select-all-cb"
+        />
+        <template v-if="selectMode">
+          <span class="sel-count">{{ i18nT('library.selected', { count: selectedIds.size }) }}</span>
+          <v-menu v-model="batchMenu" :close-on-content-click="true">
+            <template v-slot:activator="{ props }">
+              <v-btn icon="mdi-dots-vertical" size="small" variant="tonal" v-bind="props" />
+            </template>
+            <v-list density="compact" min-width="140">
+              <v-list-item @click="confirmBatchDeleteVisible = true; batchMenu = false">
+                <template v-slot:prepend><v-icon icon="mdi-delete" color="error" /></template>
+                <v-list-item-title>{{ i18nT('library.batchDelete') }}</v-list-item-title>
+              </v-list-item>
+            </v-list>
+          </v-menu>
+        </template>
+        <span class="text-caption text-disabled">{{ totalItems }} {{ i18nT('settings.items') }}</span>
+      </div>
     </div>
 
     <v-progress-linear v-if="loading" indeterminate color="primary" />
@@ -123,13 +189,19 @@ const tableHeaders = [
     <div v-if="viewMode==='card'" class="page-cards">
       <div v-for="t in tasks" :key="t.id" class="page-card task-card" @click="router.push(`/workshop/pipeline/tasks/${t.id}`)">
         <div class="task-card-inner">
+          <v-checkbox
+            :model-value="isSelected(t.id)"
+            density="compact" hide-details color="primary"
+            class="task-select-cb"
+            @click.stop="(e: any) => toggleSelect(t.id, e as MouseEvent)"
+          />
           <div class="task-card-cover">
             <img :src="getCoverUrl(t)" :alt="getDisplayName(t)" referrerpolicy="no-referrer" />
           </div>
           <div class="task-card-info">
             <div class="task-card-title-row">
               <span class="task-card-title">{{ getDisplayName(t) }}</span>
-              <span class="stb" :style="{ background: sc(t.status).color }">{{ sc(t.status).label }}</span>
+              <span class="stb" :style="{ background: sc(t.status).color }" :title="t.errorMessage || ''">{{ sc(t.status).label }}</span>
             </div>
             <div class="task-card-authors">
               <v-icon icon="mdi-account-edit" size="13" color="secondary" />
@@ -193,7 +265,7 @@ const tableHeaders = [
             <span v-else class="text-disabled">-</span>
           </template>
           <template #item.status="{ item }">
-            <span class="stb" :style="{ background: sc(item.status).color }">{{ sc(item.status).label }}</span>
+            <span class="stb" :style="{ background: sc(item.status).color }" :title="item.errorMessage || ''">{{ sc(item.status).label }}</span>
           </template>
           <template #item.createdAt="{ item }">
             <span class="text-caption">{{ fmt(item.createdAt) }}</span>
@@ -230,6 +302,21 @@ const tableHeaders = [
           <v-spacer />
           <v-btn variant="text" @click="deleteDialogVisible = false">{{ i18nT('common.cancel') }}</v-btn>
           <v-btn color="error" @click="handleDelete">{{ i18nT('dialog.confirmDelete') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- Batch Delete Dialog -->
+    <v-dialog v-model="confirmBatchDeleteVisible" max-width="420">
+      <v-card>
+        <v-card-title>{{ i18nT('library.batchDelete') }}</v-card-title>
+        <v-card-text>
+          <p>{{ i18nT('workshop.batchDeleteTaskConfirm', { count: selectedIds.size }) }}</p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="confirmBatchDeleteVisible = false">{{ i18nT('common.cancel') }}</v-btn>
+          <v-btn color="error" :loading="batchDeleting" @click="doBatchDelete">{{ i18nT('dialog.confirmDelete') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -273,7 +360,8 @@ const tableHeaders = [
 
 .task-card-actions { display: flex; gap: 6px; justify-content: flex-end; padding-top: 4px; border-top: 1px solid rgb(var(--v-border-color)); }
 
-.stb { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: var(--text-primary); }
+.stb { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 4px; color: var(--text-primary); cursor: default; }
+.stb[title]:hover { cursor: help; }
 
 /* Table */
 .task-table-file { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
@@ -283,4 +371,9 @@ const tableHeaders = [
 .rd-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 10px 24px; border-radius: 8px; font-size: 13px; font-weight: 500; z-index: 9999; color: var(--text-primary); }
 .rd-toast.success { background: var(--success); }
 .rd-toast.error { background: var(--danger); }
+
+/* Selection */
+.select-all-cb, .task-select-cb { flex-shrink: 0; }
+.sel-count { font-size: 12px; color: rgb(var(--v-theme-primary)); font-weight: 600; white-space: nowrap; }
+.page-toolbar-right { display: flex; align-items: center; gap: 8px; }
 </style>

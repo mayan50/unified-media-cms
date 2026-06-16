@@ -48,6 +48,9 @@ public class PipelineTaskContext implements TaskContext {
     // ── 6. 临时数据总线（仅用于不入库的中间计算结果）──
     private final Map<String, Object> data = new ConcurrentHashMap<>();
 
+    // ── 7. 扩展服务注册（主程序注入，插件消费）──
+    private final Map<Class<?>, Object> serviceRegistry = new ConcurrentHashMap<>();
+
     // ── 构造器 ──
 
     public PipelineTaskContext() {}
@@ -162,8 +165,32 @@ public class PipelineTaskContext implements TaskContext {
         return f != null ? f.getLocalPath() : null;
     }
 
+    public static String getRemotePath(TaskContext ctx) {
+        VfsFile f = getTarget(ctx);
+        return f != null ? f.getRemotePath() : null;
+    }
+
     public static String getFileName(TaskContext ctx) {
         VfsFile f = getTarget(ctx);
         return f != null ? f.getFileName() : null;
+    }
+
+    // ── 扩展服务注册实现 ──
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getExtensionService(Class<T> serviceType) {
+        Object service = serviceRegistry.get(serviceType);
+        if (service != null && serviceType.isInstance(service)) {
+            return (T) service;
+        }
+        return null;
+    }
+
+    @Override
+    public <T> void registerService(Class<T> serviceType, T service) {
+        if (serviceType != null && service != null) {
+            serviceRegistry.put(serviceType, service);
+        }
     }
 }

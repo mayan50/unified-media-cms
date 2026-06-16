@@ -71,10 +71,13 @@ function getNodeStats(nodeId: string): StorageNodeStats | undefined {
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes === 0) return '0 B'
+  // Long.MAX_VALUE (MinIO 等"无限"容量) 显示为"无限"
+  if (bytes >= Number.MAX_SAFE_INTEGER || bytes >= 9e18) return '∞'
   const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB']
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']
   const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
+  const safeI = Math.min(i, sizes.length - 1)
+  return parseFloat((bytes / Math.pow(k, safeI)).toFixed(1)) + ' ' + sizes[safeI]
 }
 
 function getNodeName(nodeId: string): string {

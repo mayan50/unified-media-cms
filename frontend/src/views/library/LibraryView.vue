@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, nextTick, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { getAssetSummaries, deleteAsset, batchDeleteAssets } from '@/api/endpoints'
 import { useToast } from '@/composables/useToast'
 import { formatWordCount as formatWordCountUtil } from '@/utils/format'
+import MergeDialog from '@/components/MergeDialog.vue'
 
 const { t } = useI18n()
 
 const { toast } = useToast()
 const router = useRouter()
+const route = useRoute()
 
 interface AssetSummary {
   id: string
@@ -59,6 +61,20 @@ const batchMenu = ref(false)
 const batchDeleting = ref(false)
 const confirmBatchDeleteVisible = ref(false)
 
+// ─── Merge ───
+const mergeDialogVisible = ref(false)
+const mergeTargetId = ref('')
+const mergeSourceIds = ref<string[]>([])
+
+function openMergeDialog() {
+  const ids = Array.from(selectedIds.value)
+  if (ids.length < 2) { toast.warning(t('library.selectAtLeast2')); return }
+  mergeTargetId.value = ids[0]
+  mergeSourceIds.value = ids.slice(1)
+  mergeDialogVisible.value = true
+  batchMenu.value = false
+}
+
 async function doBatchDelete() {
   batchDeleting.value = true
   try {
@@ -98,8 +114,8 @@ function ctxEdit() {
 function ctxScrape() {
   if (!ctxAsset.value) return
   closeCtxMenu()
-  // Navigate to task detail if we can find one, otherwise show toast
-  toast.info(t('library.scrapeFromTask'))
+  // 跳转到资产详情页，在那里可以搜索元数据
+  router.push(`/asset/${ctxAsset.value.id}`)
 }
 
 function ctxDelete() {
@@ -173,6 +189,14 @@ function onDocClick() { closeCtxMenu() }
 onMounted(async () => {
   await fetchData()
   document.addEventListener('click', onDocClick)
+  // 从 URL query 参数读取搜索关键词（全局搜索栏跳转）
+  if (route.query.q) {
+    search.value = route.query.q as string
+  }
+})
+// URL query 变化时同步搜索框（全局搜索栏跳转时）
+watch(() => route.query.q, (q) => {
+  if (q !== undefined) search.value = (q as string) || ''
 })
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick)
@@ -213,6 +237,10 @@ onBeforeUnmount(() => {
               <v-btn icon="mdi-dots-vertical" size="small" variant="tonal" v-bind="props" />
             </template>
             <v-list density="compact" min-width="140">
+              <v-list-item @click="openMergeDialog">
+                <template v-slot:prepend><v-icon icon="mdi-merge" color="primary" /></template>
+                <v-list-item-title>{{ t('library.merge') }}</v-list-item-title>
+              </v-list-item>
               <v-list-item @click="confirmBatchDeleteVisible = true; batchMenu = false">
                 <template v-slot:prepend><v-icon icon="mdi-delete" color="error" /></template>
                 <v-list-item-title>{{ t('library.batchDelete') }}</v-list-item-title>
@@ -350,6 +378,14 @@ onBeforeUnmount(() => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <!-- Merge Dialog -->
+    <MergeDialog
+      v-model="mergeDialogVisible"
+      :target-id="mergeTargetId"
+      :source-ids="mergeSourceIds"
+      @merged="clearSelection(); fetchAssets()"
+    />
   </div>
 </template>
 

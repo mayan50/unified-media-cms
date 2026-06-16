@@ -36,27 +36,36 @@ public class WebSocketPipelineEventPublisher implements PipelineEventListener {
 
     @Override
     public void onTaskStatusChanged(UUID taskId, UUID jobId, String status, String errorMessage) {
-        messagingTemplate.convertAndSend("/topic/task/" + taskId, Map.of(
+        Map<String, Object> event = Map.of(
                 "type", "statusChanged",
                 "taskId", taskId,
+                "jobId", jobId != null ? jobId : "",
                 "status", status,
                 "errorMessage", errorMessage != null ? errorMessage : ""
-        ));
-        messagingTemplate.convertAndSend("/topic/job/" + jobId, Map.of(
-                "type", "taskStatusChanged",
-                "taskId", taskId,
-                "status", status
-        ));
+        );
+        messagingTemplate.convertAndSend("/topic/task/" + taskId, event);
+        if (jobId != null) {
+            messagingTemplate.convertAndSend("/topic/job/" + jobId, Map.of(
+                    "type", "taskStatusChanged",
+                    "taskId", taskId,
+                    "status", status
+            ));
+        }
+        // 全局推送：任何页面都能收到任务状态变化通知
+        messagingTemplate.convertAndSend("/topic/pipeline", event);
         log.info("[WS] Pushed taskStatusChanged for task/{} to job/{}", taskId, jobId);
     }
 
     @Override
     public void onJobStatusChanged(UUID jobId, String status) {
-        messagingTemplate.convertAndSend("/topic/job/" + jobId, Map.of(
+        Map<String, Object> event = Map.of(
                 "type", "jobStatusChanged",
                 "jobId", jobId,
                 "status", status
-        ));
+        );
+        messagingTemplate.convertAndSend("/topic/job/" + jobId, event);
+        // 全局推送
+        messagingTemplate.convertAndSend("/topic/pipeline", event);
         log.info("[WS] Pushed jobStatusChanged for job/{}", jobId);
     }
 

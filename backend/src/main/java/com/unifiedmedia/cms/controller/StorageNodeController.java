@@ -3,6 +3,7 @@ package com.unifiedmedia.cms.controller;
 import com.unifiedmedia.cms.dto.PathProbeResult;
 import com.unifiedmedia.cms.dto.StorageNodeRequest;
 import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.ConnectionTestResult;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import com.unifiedmedia.cms.service.StorageService;
 import jakarta.validation.Valid;
@@ -42,7 +43,7 @@ public class StorageNodeController {
         StorageNode node = storageService.createNode(
                 request.getName(), request.getProviderType(),
                 request.getConnectionConfig(), request.getIsReadonly(),
-                request.getBasePath()
+                request.getBasePath(), request.getAutoCreateBucket()
         );
         return ResponseEntity.ok(node);
     }
@@ -57,6 +58,16 @@ public class StorageNodeController {
                 request.getAutoSwitchThreshold(), request.getBasePath()
         );
         return ResponseEntity.ok(node);
+    }
+
+    /**
+     * 测试存储节点连通性。
+     * 前端添加/编辑存储节点时调用，验证配置是否正确。
+     */
+    @PostMapping("/{id}/test-connection")
+    public ResponseEntity<ConnectionTestResult> testConnection(@PathVariable UUID id) {
+        ConnectionTestResult result = storageService.testConnection(id);
+        return ResponseEntity.ok(result);
     }
 
     /**

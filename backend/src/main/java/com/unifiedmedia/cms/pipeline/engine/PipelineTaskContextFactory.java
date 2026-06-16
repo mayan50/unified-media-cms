@@ -5,6 +5,8 @@ import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.mapper.AssetDraftMapper;
 import com.unifiedmedia.cms.pipeline.mapper.MediaDetailDraftMapper;
 import com.unifiedmedia.cms.pipeline.payload.PipelineKeys;
+import com.unifiedmedia.cms.pipeline.spi.LlmChatService;
+import com.unifiedmedia.cms.pipeline.spi.VocabularyProvider;
 import com.unifiedmedia.cms.repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,8 +31,11 @@ public class PipelineTaskContextFactory {
     private final BookDetailRepository bookDetailRepository;
     private final PipelineTaskRepository taskRepository;
     private final AssetFileRepository assetFileRepository;
+    private final StorageNodeRepository storageNodeRepository;
     private final AssetDraftMapper assetDraftMapper;
     private final MediaDetailDraftMapper mediaDetailDraftMapper;
+    private final LlmChatService llmChatService;
+    private final VocabularyProvider vocabularyProvider;
 
     @Transactional
     public PipelineTaskContext buildContext(UUID jobId, VfsFile file, Map<String, Object> globalConfigs) {
@@ -44,6 +49,9 @@ public class PipelineTaskContextFactory {
                 ctx.setDetailDraft(mediaDetailDraftMapper.createDraftFromEntity(bd)));
 
         globalConfigs.forEach(ctx::setPipelineData);
+
+        // 注入扩展服务（供插件节点消费）
+        injectExtensionServices(ctx);
 
         return ctx;
     }
@@ -69,12 +77,20 @@ public class PipelineTaskContextFactory {
         // Use the original task ID for logging continuity
         PipelineTaskContext ctx = new PipelineTaskContext(task.getId(), assetId, task.getJobId());
 
-        // Reconstruct VfsFile from Task.filePath (local file scenario)
+        // Reconstruct VfsFile from Task.filePath (now stores remotePath)
+        // localPath 置 null，由 LifecycleManager.ensureFileDownloaded 负责下载到沙盒
+        String providerType = StorageProviderType.LOCAL.name();
+        if (job.getInputStorageNodeId() != null) {
+            StorageNode sn = storageNodeRepository.findById(job.getInputStorageNodeId()).orElse(null);
+            if (sn != null) providerType = sn.getProviderType();
+        }
+
         VfsFile vfsFile = VfsFile.builder()
                 .remotePath(task.getFilePath())
-                .localPath(task.getFilePath())
+                .localPath(null)
                 .fileName(task.getFilePath() != null ? Path.of(task.getFilePath()).getFileName().toString() : "unknown")
                 .format(MediaFormat.fromExtension(task.getFilePath()))
+                .providerType(providerType)
                 .storageNodeId(job.getInputStorageNodeId())
                 .build();
         ctx.setTargetFile(vfsFile);
@@ -107,31 +123,47 @@ public class PipelineTaskContextFactory {
             draft.setDataSource(AssetDraft.DataSource.MANUAL);
         }
 
+        // 仲裁恢复模式标记：skip 模式下 LLM 节点跳过，ai 模式下 LLM 节点执行
+        ctx.setPipelineData(PipelineKeys.AI_REQUESTED,
+                task.getAiRequested() != null && task.getAiRequested());
+
+        // 注入扩展服务（供插件节点消费）
+        injectExtensionServices(ctx);
+
         return ctx;
     }
 
     /**
-     * 查找或创建资产 — 支持跨 Job 复用。
+     * 查找或创建资产 — 四级去重。
      * <p>
-     * 查找顺序：
-     * 1. 同 Job 内已有 Task 匹配（同路径）→ 复用其 assetId
-     * 2. 跨 Job 查 asset_files 表，按源文件路径 + 存储节点匹配 → 复用已有资产
-     * 3. 都没找到 → 新建资产
+     * Level 0: 同 Job 内同路径 → 复用其 assetId
+     * Level 1: 跨 Job 同路径+同存储节点 → 复用已有资产
+     * Level 2: 按 contentHash(MD5) 查 asset_files → 复用已有资产（同内容不同路径）
+     * Level 3: 都没找到 → 新建资产
      */
     private Asset findOrCreateAsset(UUID jobId, VfsFile file) {
-        // ① 同 Job 内 Task 匹配
+        // Level 0: 同 Job 内 Task 匹配
         Asset sameJobAsset = findBySameJobTask(jobId, file);
         if (sameJobAsset != null) return sameJobAsset;
 
-        // ② 跨 Job：通过源文件路径查 asset_files，找到已有资产
+        // Level 1: 跨 Job：通过源文件路径查 asset_files
         Asset existingAsset = findByExistingFile(file);
         if (existingAsset != null) {
-            log.info("[PipelineTaskContextFactory] Reusing existing asset: id={}, title={}, for file={}",
+            log.info("[PipelineTaskContextFactory] Level 1 match: id={}, title={}, for file={}",
                     existingAsset.getId(), existingAsset.getTitle(), file.getRemotePath());
             return existingAsset;
         }
 
-        // ③ 新建
+        // Level 2: 按 contentHash 查 asset_files（同内容不同路径）
+        Asset hashMatchAsset = findByContentHash(file);
+        if (hashMatchAsset != null) {
+            log.info("[PipelineTaskContextFactory] Level 2 match (contentHash): id={}, title={}, hash={}, for file={}",
+                    hashMatchAsset.getId(), hashMatchAsset.getTitle(), file.getContentHash(), file.getRemotePath());
+            return hashMatchAsset;
+        }
+
+        // Level 3: 新建
+        log.info("[PipelineTaskContextFactory] No match found, creating new asset for file={}", file.getRemotePath());
         return createAsset(file);
     }
 
@@ -160,10 +192,42 @@ public class PipelineTaskContextFactory {
                 .orElse(null);
     }
 
+    /**
+     * Level 2 去重 — 按 contentHash 查 asset_files，找到同内容不同路径的已有资产。
+     * <p>
+     * 匹配条件：contentHash 相同（精确匹配），且该 AssetFile 关联的资产确实存在。
+     * 命中时复用资产，后续 AssetFileDbHandler 会为当前文件新增一条 AssetFile 记录。
+     */
+    private Asset findByContentHash(VfsFile file) {
+        if (file.getContentHash() == null) return null;
+
+        List<AssetFile> matches = assetFileRepository.findByContentHash(file.getContentHash());
+        for (AssetFile af : matches) {
+            Asset asset = assetRepository.findById(af.getAssetId()).orElse(null);
+            if (asset != null) {
+                return asset;
+            }
+        }
+        return null;
+    }
+
     private Asset createAsset(VfsFile file) {
         Asset a = Asset.builder()
                 .title(Path.of(file.getRemotePath()).getFileName().toString().replaceAll("\\.[^.]+$", ""))
                 .mediaType("BOOK").build();
         return assetRepository.save(a);
+    }
+
+    /**
+     * 注入扩展服务到管线上下文 — 供插件节点通过 getExtensionService() 消费。
+     * 避免插件依赖 Spring 注入或静态单例，防止 PF4J 热重载时的内存泄漏。
+     */
+    private void injectExtensionServices(PipelineTaskContext ctx) {
+        if (llmChatService != null) {
+            ctx.registerService(LlmChatService.class, llmChatService);
+        }
+        if (vocabularyProvider != null) {
+            ctx.registerService(VocabularyProvider.class, vocabularyProvider);
+        }
     }
 }

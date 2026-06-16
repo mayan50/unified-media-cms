@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.pipeline.storage;
 
 import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.ConnectionTestResult;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
 import com.unifiedmedia.cms.pipeline.core.StorageMetrics;
 import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
@@ -252,5 +253,22 @@ public class LocalStorageAdapter implements StorageAdapter {
             return Path.of(node.getBasePath());
         }
         return Path.of("/");
+    }
+
+    // ═══════════════════════════════════════
+    //  连通性测试
+    // ═══════════════════════════════════════
+
+    @Override
+    public ConnectionTestResult testConnection(StorageNode node) {
+        Path basePath = resolveBasePath(node);
+        if (!Files.exists(basePath)) {
+            return ConnectionTestResult.fail("目录不存在: " + basePath);
+        }
+        if (!Files.isReadable(basePath)) {
+            return ConnectionTestResult.fail("目录无读取权限: " + basePath);
+        }
+        log.info("[LocalStorageAdapter] testConnection OK: {}", basePath);
+        return ConnectionTestResult.ok("连接成功，目录可访问");
     }
 }

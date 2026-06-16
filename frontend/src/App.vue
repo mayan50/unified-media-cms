@@ -3,24 +3,37 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useThemeStore } from './stores/theme'
+import { useSidebarStore } from './stores/sidebar'
 import { useDictStore } from './stores/dict'
 import { setLocale } from './locales'
 import { getJobPendingCount } from './api/endpoints'
 import ToastProvider from './components/ToastProvider.vue'
+import { subscribe } from './composables/useStompClient'
+import { useToast } from './composables/useToast'
 
 const router = useRouter()
 const route = useRoute()
 const themeStore = useThemeStore()
+const sidebarStore = useSidebarStore()
 const dictStore = useDictStore()
 const { t, locale } = useI18n()
+const { toast } = useToast()
 
-const sidebarCollapsed = ref(false)
+const sidebarCollapsed = computed(() => sidebarStore.collapsed)
 const isWorkshop = computed(() => route.path.startsWith('/workshop'))
-const hideSidebar = computed(() => route.path.startsWith('/workshop') || route.path.startsWith('/settings'))
+const isSettings = computed(() => route.path.startsWith('/settings'))
+const hideSidebar = computed(() => isWorkshop.value || isSettings.value)
 const pendingCount = ref(0)
 const globalSearch = ref('')
 
+async function handleSearch() {
+  const q = globalSearch.value?.trim()
+  if (!q) return
+  router.push({ path: '/search', query: { q } })
+}
+
 let pollTimer: ReturnType<typeof setInterval> | null = null
+let globalWsUnsub: (() => void) | null = null
 
 async function loadPendingCount() {
   try {
@@ -29,12 +42,38 @@ async function loadPendingCount() {
   } catch { /* */ }
 }
 
-function handleSearch() {
-  router.push({ path: '/', query: { q: globalSearch.value } })
+/** 全局 Pipeline WS 通知 — 任何页面都能收到任务/Job 状态变化 */
+function connectGlobalPipelineWs() {
+  globalWsUnsub = subscribe('/topic/pipeline', (event: any) => {
+    if (event.type === 'statusChanged') {
+      // 任务状态变化通知
+      const status = event.status
+      const taskId = event.taskId
+      if (status === 'SUCCESS') {
+        toast.success(t('ws.taskSuccess', { id: taskId?.substring(0, 8) }))
+      } else if (status === 'FAILED') {
+        const errMsg = event.errorMessage ? `: ${event.errorMessage}` : ''
+        toast.error(t('ws.taskFailed', { id: taskId?.substring(0, 8), error: errMsg }))
+      } else if (status === 'PENDING_ARBITRATION') {
+        toast.info(t('ws.taskPendingArbitration', { id: taskId?.substring(0, 8) }))
+      }
+      // 刷新 pending count
+      loadPendingCount()
+    } else if (event.type === 'jobStatusChanged') {
+      const status = event.status
+      const jobId = event.jobId
+      if (status === 'SUCCESS') {
+        toast.success(t('ws.jobSuccess', { id: jobId?.substring(0, 8) }))
+      } else if (status === 'FAILED') {
+        toast.error(t('ws.jobFailed', { id: jobId?.substring(0, 8) }))
+      }
+      loadPendingCount()
+    }
+  })
 }
 
-onMounted(() => { loadPendingCount(); pollTimer = setInterval(loadPendingCount, 15000); dictStore.fetchAll() })
-onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
+onMounted(() => { loadPendingCount(); pollTimer = setInterval(loadPendingCount, 15000); dictStore.fetchAll(); connectGlobalPipelineWs() })
+onUnmounted(() => { if (pollTimer) clearInterval(pollTimer); if (globalWsUnsub) globalWsUnsub() })
 </script>
 
 <template>
@@ -45,15 +84,15 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
     <v-app-bar flat height="56" class="app-bar">
       <div class="header-left">
         <v-btn
-          v-if="!isWorkshop"
           :icon="sidebarCollapsed ? 'mdi-menu-open' : 'mdi-menu'"
           size="small"
           variant="plain"
-          @click="sidebarCollapsed = !sidebarCollapsed"
+          @click="sidebarStore.toggle()"
         />
         <h1 class="app-logo" @click="router.push('/')">
           <span class="logo-icon">M</span>
-          <span class="logo-text" v-show="!sidebarCollapsed">Unified Media</span>
+          <span class="logo-text">Unified Media</span>
+          <span class="logo-version">v1.0.0</span>
         </h1>
       </div>
 
@@ -131,7 +170,7 @@ onUnmounted(() => { if (pollTimer) clearInterval(pollTimer) })
     <!-- SIDEBAR -->
     <v-navigation-drawer
       v-if="!hideSidebar"
-      :rail="sidebarCollapsed"
+      :rail="sidebarStore.collapsed"
       permanent
       width="220"
       rail-width="60"
@@ -270,6 +309,15 @@ code, pre, .mono {
   color: #fff; font-weight: 800; font-size: 16px;
 }
 .logo-text { font-size: 15px; font-weight: 600; color: rgb(var(--v-theme-on-surface)); letter-spacing: -0.3px; }
+.logo-version {
+  font-size: 10px; font-weight: 500;
+  color: rgb(var(--v-theme-secondary));
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+  font-family: 'JetBrains Mono', monospace;
+}
 
 .nav-section-label {
   padding: 8px 16px 4px;

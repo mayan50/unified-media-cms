@@ -45,4 +45,8 @@ public class AssetFile extends BaseTimedEntity {
     @Column(name = "media_details", columnDefinition = "jsonb", nullable = false)
     @Builder.Default
     private Map<String, Object> mediaDetails = new HashMap<>();
+
+    /** 内容指纹（MD5），小文件全量计算，大文件采样计算 */
+    @Column(name = "content_hash", length = 32)
+    private String contentHash;
 }

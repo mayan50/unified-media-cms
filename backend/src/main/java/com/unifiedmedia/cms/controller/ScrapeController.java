@@ -149,9 +149,11 @@ public class ScrapeController {
 
     /**
      * 恢复暂停的任务 — 通过 PipelineFileTaskLifecycleManager 触发断点续跑
+     * @param mode 恢复模式: "skip" 跳过不补元数据; "ai" 让 AI 补全元数据
      */
     @PostMapping("/tasks/{taskId}/resume")
-    public ResponseEntity<?> resumeTask(@PathVariable UUID taskId) {
+    public ResponseEntity<?> resumeTask(@PathVariable UUID taskId,
+                                        @RequestParam(defaultValue = "skip") String mode) {
         PipelineTask task = taskRepository.findById(taskId)
                 .orElseThrow(() -> new IllegalArgumentException("PipelineTask not found: " + taskId));
 
@@ -162,11 +164,12 @@ public class ScrapeController {
         task.setStatus(PipelineTaskStatus.PENDING.name());
         task.setScrapeStatus(ScrapeStatus.ARBITRATION_RESOLVED.name());
         task.setManualOverride(true);
+        task.setAiRequested("ai".equalsIgnoreCase(mode));
         taskRepository.save(task);
 
         lifecycleManager.resumeTask(taskId);
 
-        return ResponseEntity.ok(Map.of("success", true, "message", "PipelineTask queued for resume"));
+        return ResponseEntity.ok(Map.of("success", true, "message", "PipelineTask queued for resume", "mode", mode));
     }
 
     /**

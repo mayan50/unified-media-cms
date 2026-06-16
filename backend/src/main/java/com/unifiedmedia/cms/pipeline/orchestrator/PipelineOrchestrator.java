@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
+import java.util.function.Consumer;
 
 @Slf4j
 @Service
@@ -54,6 +55,18 @@ public class PipelineOrchestrator {
                                           List<String> sortedNodeIds,
                                           Map<String, PipelineNode> nodeMap,
                                           PipelineTaskContext context) {
+        return run(executionPlan, graphNodes, sortedNodeIds, nodeMap, context, null);
+    }
+
+    /**
+     * 执行流水线节点计划，每执行完一个节点实时回调。
+     */
+    public List<NodeExecutionResult> run(List<PipelineNode> executionPlan,
+                                          List<Map<String, Object>> graphNodes,
+                                          List<String> sortedNodeIds,
+                                          Map<String, PipelineNode> nodeMap,
+                                          PipelineTaskContext context,
+                                          Consumer<NodeExecutionResult> onNodeCompleted) {
 
         List<NodeExecutionResult> results = new ArrayList<>();
         boolean hitSingleResult = false;
@@ -63,24 +76,28 @@ public class PipelineOrchestrator {
         for (PipelineNode node : executionPlan) {
             String nodeName = NodeMetaReader.getNodeName(node);
             String nodeLabel = NodeMetaReader.getNodeLabel(node);
+            log.debug("[Orchestrator] Executing node: {} (label={}), isScraper={}", nodeName, nodeLabel, isScraperNode(node));
             injectNodeConfig(graphNodes, sortedNodeIds, nodeName, context);
 
             // --- canExecute check ---
             if (!node.canExecute(context)) {
+                log.info("[Orchestrator] Node {} (label={}) canExecute=false, SKIPPING", nodeName, nodeLabel);
                 context.addLog("info", "节点 " + nodeLabel + " 不满足执行条件，跳过");
-                results.add(new NodeExecutionResult(
+                long now = System.currentTimeMillis();
+                addResult(results, new NodeExecutionResult(
                         nodeName, nodeLabel, PipelineTaskStatus.SKIPPED.name(), 0L,
-                        List.copyOf(context.drainLogs()), "Precondition not met"));
+                        List.copyOf(context.drainLogs()), "Precondition not met", null, now), onNodeCompleted);
                 continue;
             }
 
             // --- Manual override: skip all scraper nodes ---
             if (isScraperNode(node) && context.getAssetDraft() != null && context.getAssetDraft().isManualOverride()) {
                 context.addLog("info", "手动数据优先，跳过刮削节点: " + nodeLabel);
-                results.add(new NodeExecutionResult(
+                long now = System.currentTimeMillis();
+                addResult(results, new NodeExecutionResult(
                         nodeName, nodeLabel, PipelineTaskStatus.SKIPPED.name(), 0L,
                         List.copyOf(context.drainLogs()), "Manual override",
-                        ScrapeStatus.ARBITRATION_RESOLVED));
+                        ScrapeStatus.ARBITRATION_RESOLVED, now), onNodeCompleted);
                 continue;
             }
 
@@ -88,10 +105,11 @@ public class PipelineOrchestrator {
             if (isScraperNode(node)) {
                 // Already hit a single result → skip remaining scrapers
                 if (hitSingleResult) {
-                    results.add(new NodeExecutionResult(
+                    long now = System.currentTimeMillis();
+                    addResult(results, new NodeExecutionResult(
                             nodeName, nodeLabel, PipelineTaskStatus.SKIPPED.name(), 0L,
                             List.of(), "Already matched by previous scraper",
-                            ScrapeStatus.SINGLE_RESULT));
+                            ScrapeStatus.SINGLE_RESULT, now), onNodeCompleted);
                     continue;
                 }
 
@@ -116,28 +134,28 @@ public class PipelineOrchestrator {
                         commitDraft(context);
                     }
 
-                    results.add(new NodeExecutionResult(
+                    addResult(results, new NodeExecutionResult(
                             nodeName, nodeLabel, PipelineTaskStatus.SUCCESS.name(),
                             System.currentTimeMillis() - start,
-                            List.copyOf(context.drainLogs()), null, scrapeStatus));
+                            List.copyOf(context.drainLogs()), null, scrapeStatus, start), onNodeCompleted);
 
                 } catch (ArbitrationRequiredException e) {
                     scrapeStatus = ScrapeStatus.MULTI_RESULT;
                     hasPendingArbitration = true;
-                    results.add(new NodeExecutionResult(
+                    addResult(results, new NodeExecutionResult(
                             nodeName, nodeLabel, PipelineTaskStatus.PENDING_ARBITRATION.name(),
                             System.currentTimeMillis() - start,
-                            List.copyOf(context.drainLogs()), e.getMessage(), scrapeStatus));
+                            List.copyOf(context.drainLogs()), e.getMessage(), scrapeStatus, start), onNodeCompleted);
 
                     // Do NOT commit draft — data is incomplete, awaiting manual selection
                     // Don't break — continue to other scrapers to check if one hits exactly
 
                 } catch (Exception e) {
                     log.error("[PipelineOrchestrator] Scraper node {} failed: {}", nodeName, e.getMessage());
-                    results.add(new NodeExecutionResult(
+                    addResult(results, new NodeExecutionResult(
                             nodeName, nodeLabel, PipelineTaskStatus.FAILED.name(),
                             System.currentTimeMillis() - start,
-                            List.copyOf(context.drainLogs()), e.getMessage(), ScrapeStatus.FAILED));
+                            List.copyOf(context.drainLogs()), e.getMessage(), ScrapeStatus.FAILED, start), onNodeCompleted);
                     break;
                 }
 
@@ -163,17 +181,17 @@ public class PipelineOrchestrator {
                     commitDraft(context);
                 }
 
-                results.add(new NodeExecutionResult(
+                addResult(results, new NodeExecutionResult(
                         nodeName, nodeLabel, PipelineTaskStatus.SUCCESS.name(),
                         System.currentTimeMillis() - start,
-                        List.copyOf(context.drainLogs()), null));
+                        List.copyOf(context.drainLogs()), null, null, start), onNodeCompleted);
 
             } catch (Exception e) {
                 log.error("[PipelineOrchestrator] Node {} failed: {}", nodeName, e.getMessage());
-                results.add(new NodeExecutionResult(
+                addResult(results, new NodeExecutionResult(
                         nodeName, nodeLabel, PipelineTaskStatus.FAILED.name(),
                         System.currentTimeMillis() - start,
-                        List.copyOf(context.drainLogs()), e.getMessage()));
+                        List.copyOf(context.drainLogs()), e.getMessage(), null, start), onNodeCompleted);
                 break;
             }
         }
@@ -198,6 +216,16 @@ public class PipelineOrchestrator {
                                              Map<String, PipelineNode> nodeMap,
                                              PipelineTaskContext context,
                                              String lastCompletedNode) {
+        return resume(executionPlan, graphNodes, sortedNodeIds, nodeMap, context, lastCompletedNode, null);
+    }
+
+    public List<NodeExecutionResult> resume(List<PipelineNode> executionPlan,
+                                             List<Map<String, Object>> graphNodes,
+                                             List<String> sortedNodeIds,
+                                             Map<String, PipelineNode> nodeMap,
+                                             PipelineTaskContext context,
+                                             String lastCompletedNode,
+                                             Consumer<NodeExecutionResult> onNodeCompleted) {
 
         // Mark manual override so scrapers will be skipped
         if (context.getAssetDraft() != null) {
@@ -222,10 +250,10 @@ public class PipelineOrchestrator {
                 }
             }
 
-            return run(remainingNodes, graphNodes, sortedNodeIds, nodeMap, context);
+            return run(remainingNodes, graphNodes, sortedNodeIds, nodeMap, context, onNodeCompleted);
         } else {
             // B: Re-run all nodes, skip scrapers (manual override flag set above)
-            return run(executionPlan, graphNodes, sortedNodeIds, nodeMap, context);
+            return run(executionPlan, graphNodes, sortedNodeIds, nodeMap, context, onNodeCompleted);
         }
     }
 
@@ -305,5 +333,20 @@ public class PipelineOrchestrator {
 
     private Map<String, Object> findNodeDef(List<Map<String, Object>> nodes, String id) {
         return nodes.stream().filter(n -> id.equals(n.get("id"))).findFirst().orElse(Map.of());
+    }
+
+    /**
+     * 将节点执行结果加入列表，并实时回调通知（用于前端实时看到节点进度）。
+     */
+    private void addResult(List<NodeExecutionResult> results, NodeExecutionResult result,
+                           Consumer<NodeExecutionResult> onNodeCompleted) {
+        results.add(result);
+        if (onNodeCompleted != null) {
+            try {
+                onNodeCompleted.accept(result);
+            } catch (Exception e) {
+                log.warn("[Orchestrator] NodeResult callback failed for {}: {}", result.nodeName(), e.getMessage());
+            }
+        }
     }
 }

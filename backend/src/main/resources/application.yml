@@ -22,10 +22,10 @@ spring:
 
   ai:
     ollama:
-      base-url: http://localhost:11434
+      base-url: http://192.168.0.121:11434
       chat:
         options:
-          model: llama3
+          model: qwen3.5:9b
     openai:
       base-url: https://api.openai.com
       api-key: ${OPENAI_API_KEY:sk-placeholder}

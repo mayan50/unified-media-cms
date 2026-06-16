@@ -15,6 +15,7 @@ import type {
   NodeRegistryCategory, BrowseEntry,
   ScrapeSearchResult, ScrapeSource,
   PathProbeResult,
+  ConnectionTestResult,
   PageResponse,
 } from './types'
 
@@ -28,11 +29,13 @@ export const updateStorageNodeThreshold = (id: string, threshold: number) => api
 export const verifyBasePath = (id: string, newBasePath: string) => api.post<PathProbeResult>(`/storage-nodes/${id}/verify-base-path`, { newBasePath })
 export const updateBasePath = (id: string, newBasePath: string) => api.put<StorageNode>(`/storage-nodes/${id}/base-path`, { newBasePath })
 export const deleteStorageNode = (id: string) => api.delete(`/storage-nodes/${id}`)
+export const testStorageConnection = (id: string) => api.post<ConnectionTestResult>(`/storage-nodes/${id}/test-connection`)
 export const browseStorageNode = (id: string, path: string = '/') => api.get<BrowseEntry[]>(`/storage-nodes/${id}/browse`, { params: { path } })
 
 // === Settings / LLM ===
 export const getLlmConfig = () => api.get<LlmConfig>('/settings/llm')
 export const saveLlmConfig = (data: LlmConfigRequest) => api.post<LlmConfig>('/settings/llm', data)
+export const listOllamaModels = (baseUrl: string) => api.get<Array<{ name: string; size: number }>>('/settings/ollama/models', { params: { baseUrl } })
 
 // === Assets ===
 export const getAssetSummaries = () => api.get<AssetSummaryDTO[]>('/assets/summaries')
@@ -70,6 +73,7 @@ export const getNodeRegistry = () => api.get<NodeRegistryCategory[]>('/nodes/reg
 export const getTemplates = () => api.get<Template[]>('/templates')
 export const createTemplate = (data: TemplateRequest) => api.post<Template>('/templates', data)
 export const updateTemplate = (id: string, data: TemplateRequest) => api.put<Template>(`/templates/${id}`, data)
+export const deleteTemplate = (id: string) => api.delete(`/templates/${id}`)
 
 // === Categories & Tags ===
 export const getCategories = () => api.get<Category[]>('/categories')
@@ -88,8 +92,12 @@ export const getCreators = (params?: Record<string, unknown>) => api.get<Creator
 // === Scrape ===
 export const scrapeSearch = (body: Record<string, unknown>) => api.post<ScrapeSearchResult[]>('/scrape/search', body)
 export const scrapeSources = (mediaType: string = 'Book') => api.get<ScrapeSource[]>('/scrape/sources', { params: { mediaType } })
-export const scrapeApply = (assetId: string, taskId: string, result: Record<string, unknown>) => api.post('/scrape/apply', { assetId, taskId, result })
-export const scrapeResume = (taskId: string) => api.post(`/scrape/tasks/${taskId}/resume`)
+export const scrapeApply = (assetId: string, taskId: string | undefined, result: Record<string, unknown>) => {
+  const body: Record<string, unknown> = { assetId, result }
+  if (taskId) body.taskId = taskId
+  return api.post('/scrape/apply', body)
+}
+export const scrapeResume = (taskId: string, mode: 'skip' | 'ai' = 'skip') => api.post(`/scrape/tasks/${taskId}/resume`, null, { params: { mode } })
 export const scrapeCandidates = (taskId: string) => api.get<ScrapeSearchResult[]>(`/scrape/tasks/${taskId}/candidates`)
 
 // === Storage Routings ===

@@ -12,4 +12,5 @@ public interface PipelineJobRepository extends JpaRepository<PipelineJob, UUID>,
     boolean existsByNameAndIdNot(String name, UUID id);
     long countByStatus(String status);
     long countByStatusIn(List<String> statuses);
+    List<PipelineJob> findByStatus(String status);
 }

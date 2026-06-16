@@ -158,14 +158,17 @@ public class StorageRoutingService {
 
     /**
      * 探测指定节点的容量指标。
+     * <p>
+     * 探测失败时直接抛出异常，不返回零值降级——让用户知道存储有问题。
      */
     private StorageMetrics probeMetrics(StorageNode node) {
         try {
             StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
             return adapter.getStorageMetrics(node);
         } catch (Exception e) {
-            log.error("[StorageRouting] Failed to probe metrics for node {}", node.getName(), e);
-            return new StorageMetrics(0, 0, 0);
+            log.error("[StorageRouting] Failed to probe metrics for node {}: {}", node.getName(), e.getMessage());
+            throw new RuntimeException(
+                    "存储节点 '" + node.getName() + "' 连接失败，请检查配置和连通性: " + e.getMessage(), e);
         }
     }
 

@@ -8,7 +8,7 @@ import { Controls } from '@vue-flow/controls'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/controls/dist/style.css'
-import { getTemplates, createTemplate, updateTemplate, getNodeRegistry } from '../../api/endpoints'
+import { getTemplates, createTemplate, updateTemplate, deleteTemplate, getNodeRegistry } from '../../api/endpoints'
 import type { Template, NodeRegistryCategory } from '../../api/types'
 import { useToast } from '../../composables/useToast'
 import FlowNode from '../../components/FlowNode.vue'
@@ -69,6 +69,45 @@ const filteredTemplates = computed(() => {
   return templates.value.filter(t => (t.name || '').toLowerCase().includes(q))
 })
 const editDesc = ref('')
+
+// ─── Selection ───
+const selectedIds = ref<Set<string>>(new Set())
+const selectMode = computed(() => selectedIds.value.size > 0)
+
+function toggleSelect(id: string, e?: MouseEvent) {
+  if (e) { e.stopPropagation(); e.preventDefault() }
+  if (selectedIds.value.has(id)) selectedIds.value.delete(id)
+  else selectedIds.value.add(id)
+}
+function isSelected(id: string) { return selectedIds.value.has(id) }
+
+const isAllSelected = computed(() => filteredTemplates.value.length > 0 && filteredTemplates.value.every(t => selectedIds.value.has(t.id)))
+const isPartialSelected = computed(() => !isAllSelected.value && filteredTemplates.value.some(t => selectedIds.value.has(t.id)))
+
+function toggleSelectAll() {
+  if (isAllSelected.value) { selectedIds.value.clear() }
+  else { filteredTemplates.value.forEach(t => selectedIds.value.add(t.id)) }
+}
+function clearSelection() { selectedIds.value.clear() }
+
+// ─── Batch actions ───
+const batchMenu = ref(false)
+const batchDeleting = ref(false)
+const confirmBatchDeleteVisible = ref(false)
+
+async function doBatchDelete() {
+  batchDeleting.value = true
+  try {
+    const ids = Array.from(selectedIds.value)
+    await Promise.all(ids.map(id => deleteTemplate(id)))
+    toast.success(t('library.deleteNAssets', { count: ids.length }))
+    selectedIds.value.clear()
+    confirmBatchDeleteVisible.value = false
+    const { data } = await getTemplates()
+    templates.value = data
+  } catch { toast.error(t('toast.deleteFailed')) }
+  finally { batchDeleting.value = false }
+}
 
 const openCategories = ref<Set<string>>(new Set(['input', 'processing', 'output', 'flow_control']))
 
@@ -402,9 +441,9 @@ function openEditTemplate(tpl: Template) {
       }
     })
     flowEdges.value = (gp.edges || [])
-      .filter(e => e.id && e.source && e.target) // 跳过缺少必要字段的边，防止 parseEdge 崩溃
-      .map(e => ({
-        id: e.id, source: e.source, target: e.target,
+      .map((e: any, i: number) => ({
+        id: e.id || `e-${e.source}-${e.target}-${i}`,
+        source: e.source, target: e.target,
         animated: true, style: { stroke: 'var(--accent)', strokeWidth: 2 },
         sourceHandle: e.sourcePort === 'default' ? undefined : e.sourcePort,
       }))
@@ -428,6 +467,30 @@ function openEditTemplate(tpl: Template) {
           <v-text-field v-model="searchKeyword" :placeholder="t('workshop.searchJobName')" prepend-inner-icon="mdi-magnify" density="compact" hide-details clearable style="width:200px" />
         </div>
         <div class="page-toolbar-right">
+          <v-checkbox
+            :model-value="isAllSelected"
+            :indeterminate="isPartialSelected"
+            density="compact"
+            hide-details
+            color="primary"
+            @click.stop="toggleSelectAll"
+            :title="t('common.all')"
+            class="select-all-cb"
+          />
+          <template v-if="selectMode">
+            <span class="sel-count">{{ t('library.selected', { count: selectedIds.size }) }}</span>
+            <v-menu v-model="batchMenu" :close-on-content-click="true">
+              <template v-slot:activator="{ props }">
+                <v-btn icon="mdi-dots-vertical" size="small" variant="tonal" v-bind="props" />
+              </template>
+              <v-list density="compact" min-width="140">
+                <v-list-item @click="confirmBatchDeleteVisible = true; batchMenu = false">
+                  <template v-slot:prepend><v-icon icon="mdi-delete" color="error" /></template>
+                  <v-list-item-title>{{ t('library.batchDelete') }}</v-list-item-title>
+                </v-list-item>
+              </v-list>
+            </v-menu>
+          </template>
           <v-btn color="primary" prepend-icon="mdi-plus" @click="openNewTemplate">{{ t('template.createTemplate') }}</v-btn>
         </div>
       </div>
@@ -438,6 +501,12 @@ function openEditTemplate(tpl: Template) {
       <div v-if="viewMode==='card'" class="page-cards">
         <div v-for="tpl in filteredTemplates" :key="tpl.id" class="page-card tpl-card" @click="openEditTemplate(tpl)">
           <div class="page-card-top">
+            <v-checkbox
+              :model-value="isSelected(tpl.id)"
+              density="compact" hide-details color="primary"
+              class="tpl-select-cb"
+              @click.stop="(e: any) => toggleSelect(tpl.id, e as MouseEvent)"
+            />
             <span class="page-card-name">{{ tpl.name }}</span>
             <v-chip v-if="tpl.isDefault" size="x-small" color="success" variant="tonal">{{ t('template.isDefault') }}</v-chip>
           </div>
@@ -462,8 +531,9 @@ function openEditTemplate(tpl: Template) {
       <div v-else class="page-body">
         <div class="page-table-wrap">
           <v-table density="compact" hover>
-            <thead><tr><th>{{ t('template.templateName') }}</th><th>{{ t('common.description') }}</th><th>{{ t('settings.nodeCountCol') }}</th><th>{{ t('template.isDefault') }}</th></tr></thead>
+            <thead><tr><th style="width:40px"></th><th>{{ t('template.templateName') }}</th><th>{{ t('common.description') }}</th><th>{{ t('settings.nodeCountCol') }}</th><th>{{ t('template.isDefault') }}</th></tr></thead>
             <tbody><tr v-for="tpl in filteredTemplates" :key="tpl.id" @click="openEditTemplate(tpl)" style="cursor:pointer">
+              <td @click.stop><v-checkbox :model-value="isSelected(tpl.id)" density="compact" hide-details color="primary" class="tpl-select-cb" @click.stop="(e: any) => toggleSelect(tpl.id, e as MouseEvent)" /></td>
               <td class="fw-medium">{{ tpl.name }}</td>
               <td class="text-caption text-disabled">{{ tpl.description || '-' }}</td>
               <td class="text-caption">{{ tpl.graphPayload?.nodes?.length || 0 }}</td>
@@ -488,7 +558,7 @@ function openEditTemplate(tpl: Template) {
 
       <div class="flow-body">
         <!-- LEFT: Node Palette -->
-        <aside class="node-palette">
+        <aside class="node-palette" @wheel.stop>
           <div class="palette-title">{{ t('template.nodeComponents') }}</div>
           <div v-for="cat in categories" :key="cat.key" class="cat-group">
             <div class="cat-header" @click="toggleCategory(cat.key)">
@@ -590,6 +660,21 @@ function openEditTemplate(tpl: Template) {
         </template>
       </div>
     </Teleport>
+
+    <!-- Batch Delete Dialog -->
+    <v-dialog v-model="confirmBatchDeleteVisible" max-width="420">
+      <v-card>
+        <v-card-title>{{ t('library.batchDelete') }}</v-card-title>
+        <v-card-text>
+          <p>{{ t('template.batchDeleteConfirm', { count: selectedIds.size }) }}</p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="confirmBatchDeleteVisible = false">{{ t('common.cancel') }}</v-btn>
+          <v-btn color="error" :loading="batchDeleting" @click="doBatchDelete">{{ t('common.delete') }}</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -611,6 +696,10 @@ function openEditTemplate(tpl: Template) {
 .tpl-node-chip { cursor: inherit !important; }
 .fw-medium { font-weight: 500; }
 
+/* Selection */
+.select-all-cb, .tpl-select-cb { flex-shrink: 0; }
+.sel-count { font-size: 12px; color: rgb(var(--v-theme-primary)); font-weight: 600; white-space: nowrap; }
+
 .flow-editor { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
 .flow-topbar {
   display: flex; align-items: center; gap: 12px;
@@ -624,12 +713,19 @@ function openEditTemplate(tpl: Template) {
 
 .node-palette {
   width: 220px; flex-shrink: 0;
-  height: 100%;
   border-right: 1px solid rgb(var(--v-border-color));
   background: rgb(var(--v-theme-surface));
   overflow-y: auto; padding: 8px;
   overscroll-behavior: contain;
+  /* 强制细滚动条 */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--v-theme-on-surface), 0.2) transparent;
+  scrollbar-gutter: stable;
 }
+.node-palette::-webkit-scrollbar { width: 6px; }
+.node-palette::-webkit-scrollbar-track { background: transparent; }
+.node-palette::-webkit-scrollbar-thumb { background: rgba(var(--v-theme-on-surface), 0.2); border-radius: 3px; }
+.node-palette::-webkit-scrollbar-thumb:hover { background: rgba(var(--v-theme-on-surface), 0.35); }
 .palette-title {
   font-size: 10px; font-weight: 700; text-transform: uppercase;
   letter-spacing: 1px; color: rgb(var(--v-theme-secondary));

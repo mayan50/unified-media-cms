@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed } from 'vue'
-import { getStorageNodes, createStorageNode, updateStorageNode, deleteStorageNode, getStorageNodeStats, verifyBasePath, updateBasePath } from '../../api/endpoints'
+import { getStorageNodes, createStorageNode, updateStorageNode, deleteStorageNode, getStorageNodeStats, verifyBasePath, updateBasePath, testStorageConnection } from '../../api/endpoints'
 import { useToast } from '../../composables/useToast'
 import { useStorageWs, type StorageWsEvent } from '../../composables/useStorageWs'
-import type { StorageNode, StorageNodeStats, PathProbeResult } from '../../api/types'
+import type { StorageNode, StorageNodeStats, PathProbeResult, ConnectionTestResult } from '../../api/types'
 import { StorageProviderType, storageProviderTypeOptions } from '@/constants/media'
 import { useI18n } from 'vue-i18n'
 
@@ -29,6 +29,10 @@ const originalLocalPath = ref('/')  // 记录编辑前的 basePath，用于检�
 const s3Conf = ref({ endpoint: '', region: 'us-east-1', bucket: '', accessKey: '', secretKey: '' })
 const webdavConf = ref({ url: '', username: '', password: '' })
 
+// 测试连接状态
+const testingNodeId = ref<string | null>(null)
+const testResults = ref<Record<string, ConnectionTestResult>>({})
+
 // basePath 探针校验
 const basePathWarningVisible = ref(false)
 const basePathProbeResult = ref<PathProbeResult | null>(null)
@@ -41,13 +45,17 @@ const wsMetrics = ref<Record<string, any>>({})
 onMounted(() => {
   fetchNodes()
   fetchStats()
-  connectWs((data: StorageWsEvent) => {
-    if (data.type === 'storageStatsRefreshed' && data.data) {
-      for (const item of data.data) {
-        wsMetrics.value[item.nodeId] = item.metrics
+  try {
+    connectWs((data: StorageWsEvent) => {
+      if (data.type === 'storageStatsRefreshed' && data.data) {
+        for (const item of data.data) {
+          wsMetrics.value[item.nodeId] = item.metrics
+        }
       }
-    }
-  })
+    })
+  } catch {
+    // WS 连接失败不应阻止数据加载
+  }
 })
 onUnmounted(() => disconnectWs())
 
@@ -70,10 +78,13 @@ function getMetrics(nodeId: string) {
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B'
+  // Long.MAX_VALUE (MinIO 等"无限"容量) 显示为"无限"
+  if (bytes >= Number.MAX_SAFE_INTEGER || bytes >= 9e18) return '∞'
   const k = 1024
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']
   const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i]
+  const safeI = Math.min(i, sizes.length - 1)
+  return parseFloat((bytes / Math.pow(k, safeI)).toFixed(1)) + ' ' + sizes[safeI]
 }
 
 // ─── 阈值友好输入：数值 + 单位 互转字节 ───
@@ -273,6 +284,24 @@ async function doDelete() {
   }
   confirmVisible.value = false
 }
+
+async function doTestConnection(id: string) {
+  testingNodeId.value = id
+  try {
+    const { data } = await testStorageConnection(id)
+    testResults.value[id] = data
+    if (data.success) {
+      toast.success(t('settings.testConnectionSuccess', { message: data.message }))
+    } else {
+      toast.error(t('settings.testConnectionFailed', { message: data.message }))
+    }
+  } catch (e: any) {
+    const msg = e?.response?.data?.message || t('settings.testConnectionError')
+    toast.error(msg)
+  } finally {
+    testingNodeId.value = null
+  }
+}
 </script>
 
 <template>
@@ -297,6 +326,10 @@ async function doDelete() {
             <v-chip v-if="n.isMaintaining" size="x-small" color="warning" variant="tonal" class="ml-1">{{ t('settings.maintaining') }}</v-chip>
           </div>
           <div class="page-card-actions">
+            <v-btn icon="mdi-lan-connect" size="x-small" variant="tonal" color="success"
+              :loading="testingNodeId === n.id"
+              :title="t('settings.testConnection')"
+              @click="doTestConnection(n.id)" />
             <v-btn icon="mdi-pencil" size="x-small" variant="tonal" color="primary" @click="openEdit(n)" :title="t('common.edit')" />
             <v-btn icon="mdi-delete" size="x-small" variant="tonal" color="error" @click="askDelete(n.id)" :title="t('common.delete')" />
           </div>
@@ -323,6 +356,12 @@ async function doDelete() {
 
         <!-- 存储路径 -->
         <code class="storage-path">{{ n.basePath || n.connectionConfig?.url || n.connectionConfig?.endpoint || '-' }}</code>
+
+        <!-- 测试连接结果 -->
+        <div v-if="testResults[n.id]" class="storage-test-result" :class="testResults[n.id].success ? 'test-success' : 'test-fail'">
+          <v-icon :icon="testResults[n.id].success ? 'mdi-check-circle' : 'mdi-alert-circle'" size="14" />
+          <span>{{ testResults[n.id].message }}</span>
+        </div>
       </div>
 
       <div v-if="!nodes.length && !loading" class="text-caption text-disabled text-center py-8" style="grid-column:1/-1">{{ t('settings.noStorageNodes') }}</div>
@@ -418,6 +457,13 @@ async function doDelete() {
 .storage-threshold-value { font-size: 12px; font-weight: 600; }
 
 .storage-path { font-size: 10px; font-family: 'JetBrains Mono', monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.storage-test-result {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; padding: 4px 8px; border-radius: 4px;
+}
+.storage-test-result.test-success { background: rgba(76,175,80,0.1); color: rgb(var(--v-theme-success)); }
+.storage-test-result.test-fail { background: rgba(244,67,54,0.1); color: rgb(var(--v-theme-error)); }
 
 .ops-threshold-input { display: flex; align-items: flex-start; }
 </style>

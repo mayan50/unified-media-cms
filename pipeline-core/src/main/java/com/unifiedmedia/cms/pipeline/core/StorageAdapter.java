@@ -101,6 +101,27 @@ public interface StorageAdapter {
     }
 
     /**
+     * 测试存储节点连通性。
+     * <p>
+     * 返回 ConnectionTestResult 包含是否成功、失败原因、以及可选的额外信息（如桶是否已存在）。
+     * 各适配器必须实现此方法以支持前端"测试连接"按钮。
+     */
+    default ConnectionTestResult testConnection(StorageNode node) {
+        throw new UnsupportedOperationException("testConnection not supported by " + supports());
+    }
+
+    /**
+     * 确保存储桶/目录存在（如 MinIO 自动创建桶）。
+     * <p>
+     * 仅 S3/MinIO 适配器需要实现。其他类型默认无操作。
+     *
+     * @return true 如果桶被新创建，false 如果桶已存在
+     */
+    default boolean ensureBucket(StorageNode node) {
+        return false; // 默认无操作
+    }
+
+    /**
      * 处理完成后清理。本地文件零拷贝不做事；远端文件推回+删除临时副本。
      * 适配器自己判断 localPath vs remotePath。
      */

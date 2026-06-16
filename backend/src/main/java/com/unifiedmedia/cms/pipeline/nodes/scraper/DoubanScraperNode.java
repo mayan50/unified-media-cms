@@ -44,7 +44,15 @@ public class DoubanScraperNode extends BaseProcessingNode implements EntityDataO
     @Override
     public boolean canExecute(TaskContext context) {
         AssetDraft draft = context.getAssetDraft();
-        return draft != null && draft.getTitle() != null && !draft.getTitle().isBlank();
+        if (draft == null || draft.getTitle() == null || draft.getTitle().isBlank()) {
+            return false;
+        }
+        // 手动裁决后跳过刮削节点（用户已通过 /scrape/apply 应用数据，不需要再搜）
+        if (draft.isManualOverride()) {
+            log.debug("[DoubanScraperNode] Skipping: manualOverride=true (user already applied scrape result)");
+            return false;
+        }
+        return true;
     }
 
     @Override

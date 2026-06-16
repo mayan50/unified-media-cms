@@ -14,6 +14,11 @@ const router = createRouter({
       component: () => import('../views/library/AssetDetailView.vue'),
     },
     {
+      path: '/search',
+      name: 'Search',
+      component: () => import('../views/library/SearchView.vue'),
+    },
+    {
       path: '/settings',
       component: () => import('../views/settings/SettingsLayout.vue'),
       redirect: '/settings/storage',

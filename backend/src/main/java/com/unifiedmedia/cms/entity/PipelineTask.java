@@ -39,6 +39,11 @@ public class PipelineTask extends BaseTimedEntity {
     /** 是否手动覆盖刮削结果 */
     private Boolean manualOverride = false;
 
+    /** 仲裁跳过时是否请求 AI 补全元数据（skip=false, ai=true） */
+    @Column(name = "ai_requested")
+    @Builder.Default
+    private Boolean aiRequested = false;
+
     @Column(name = "last_completed_node", length = 100)
     private String lastCompletedNode;
 

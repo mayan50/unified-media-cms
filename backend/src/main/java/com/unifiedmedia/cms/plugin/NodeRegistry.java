@@ -33,7 +33,10 @@ public class NodeRegistry {
         }
 
         nodes.put(nodeName, node);
-        pluginToNodeNames.computeIfAbsent(pluginId, k -> new ArrayList<>()).add(nodeName);
+        List<String> nameList = pluginToNodeNames.computeIfAbsent(pluginId, k -> new ArrayList<>());
+        if (!nameList.contains(nodeName)) {
+            nameList.add(nodeName);
+        }
         log.info("[NodeRegistry] Registered node: {} from plugin: {}", nodeName, pluginId);
     }
 

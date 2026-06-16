@@ -4,6 +4,8 @@ import { useI18n } from 'vue-i18n'
 import { getStorageNodes, browseStorageNode } from '../api/endpoints'
 import type { BrowseEntry } from '../api/types'
 
+const { t } = useI18n()
+
 export interface StoragePathValue {
   storage_node_id: string
   path: string

@@ -42,6 +42,7 @@ public class AssetDetailResponse {
         private String mediaFormat;
         private String mediaCategory;
         private Map<String, Object> mediaDetails;
+        private String contentHash;
         private StorageNodeBriefDTO storageNode;
     }
 

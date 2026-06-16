@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.unifiedmedia.cms.pipeline.core.ConnectionTestResult;
 import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 import java.util.Locale;
@@ -79,7 +80,7 @@ public class StorageService {
 
     @Transactional
     public StorageNode createNode(String name, String providerType, Map<String, Object> connectionConfig,
-                                   Boolean isReadonly, String basePath) {
+                                   Boolean isReadonly, String basePath, Boolean autoCreateBucket) {
         // 校验 providerType 必须是合法枚举值
         validateProviderType(providerType);
 
@@ -94,7 +95,35 @@ public class StorageService {
                 .isReadonly(isReadonly != null ? isReadonly : false)
                 .autoSwitchThreshold(DEFAULT_AUTO_SWITCH_THRESHOLD)
                 .build();
-        return storageNodeRepository.save(node);
+        node = storageNodeRepository.save(node);
+
+        // MinIO/S3 自动创建桶
+        if (autoCreateBucket != null && autoCreateBucket
+                && (StorageProviderType.MINIO.name().equals(providerType) || StorageProviderType.S3.name().equals(providerType))) {
+            try {
+                StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
+                boolean created = adapter.ensureBucket(node);
+                if (created) {
+                    log.info("[StorageService] Auto-created bucket for node: id={}, name={}", node.getId(), name);
+                }
+            } catch (Exception e) {
+                log.error("[StorageService] Failed to auto-create bucket for node: id={}, name={}", node.getId(), name, e);
+                // 桶创建失败不阻止节点创建，但标记为维护状态
+                node.setIsMaintaining(true);
+                node = storageNodeRepository.save(node);
+            }
+        }
+
+        return node;
+    }
+
+    /**
+     * 测试存储节点连通性。
+     */
+    public ConnectionTestResult testConnection(UUID nodeId) {
+        StorageNode node = getNode(nodeId);
+        StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
+        return adapter.testConnection(node);
     }
 
     @Transactional

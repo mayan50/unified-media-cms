@@ -79,4 +79,45 @@ public class AssetController {
         int deleted = assetService.batchDeleteAssets(uuids);
         return ResponseEntity.ok(new BatchDeleteResponse(deleted));
     }
+
+    // ==================== 资产合并 ====================
+
+    /**
+     * 合并预览 — 对比目标资产与源资产的所有字段，返回三栏对比数据。
+     */
+    @PostMapping("/merge-preview")
+    public MergePreviewResponse mergePreview(@RequestBody MergeRequest request) {
+        return assetService.previewMerge(request.getTargetAssetId(), request.getSourceAssetIds());
+    }
+
+    /**
+     * 自动合并 — 高置信度场景（外部 ID 完全匹配），不需要用户确认。
+     */
+    @PostMapping("/auto-merge")
+    public ResponseEntity<?> autoMerge(@RequestBody MergeRequest request) {
+        assetService.autoMerge(request.getTargetAssetId(), request.getSourceAssetIds());
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    /**
+     * 手动合并 — 用户提供冲突解决方案和文件删除决策。
+     */
+    @PostMapping("/merge")
+    public ResponseEntity<?> merge(@RequestBody MergeRequest request) {
+        assetService.manualMerge(
+                request.getTargetAssetId(),
+                request.getSourceAssetIds(),
+                request.getConflictResolutions(),
+                request.getFilesToDelete(),
+                request.getCollectionResolutions());
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    /**
+     * 疑似重复检测 — 查找与指定资产有相同 contentHash/外部ID 的其他资产。
+     */
+    @GetMapping("/{id}/duplicates")
+    public ResponseEntity<?> findDuplicates(@PathVariable UUID id) {
+        return ResponseEntity.ok(assetService.findDuplicates(id));
+    }
 }

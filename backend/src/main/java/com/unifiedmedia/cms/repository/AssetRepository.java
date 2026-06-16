@@ -32,4 +32,8 @@ public interface AssetRepository extends JpaRepository<Asset, UUID> {
     @EntityGraph(attributePaths = {"tags", "categories"})
     @Query("SELECT DISTINCT a FROM Asset a JOIN a.tags t WHERE t.id IN :tagIds AND a.id <> :excludeId")
     List<Asset> findBySharedTags(@Param("tagIds") List<UUID> tagIds, @Param("excludeId") UUID excludeId);
+
+    /** 按标题查找（用于重复检测，排除自身） */
+    @Query("SELECT a FROM Asset a WHERE LOWER(a.title) = LOWER(:title) AND a.id <> :excludeId")
+    List<Asset> findByTitleIgnoreCase(@Param("title") String title, @Param("excludeId") UUID excludeId);
 }

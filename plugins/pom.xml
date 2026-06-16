@@ -15,10 +15,10 @@
         <module>format-converter</module>
         <module>txt-extractor</module>
         <module>video-frame</module>
-        <module>metadata-apply</module>
         <module>router</module>
         <module>wait</module>
         <module>rename</module>
+        <module>llm-analyzer</module>
         <module>jjwxc-scraper</module>
     </modules>
 
