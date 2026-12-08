@@ -14,6 +14,8 @@ public record StorageRequestRateLimit(String mode, int spacingMillis, int window
     public static final String WINDOW = "rateLimitWindowSeconds";
     public static final String REQUESTS = "rateLimitWindowMaxRequests";
     public static final String IN_FLIGHT = "rateLimitMaxInFlight";
+    /** 单调递增的配置版本号（由存储节点保存时写入），防止旧在途操作把新限频策略回写为旧值。 */
+    public static final String REVISION = "rateLimitRevision";
     public static final String FIXED = "fixed";
     public static final String SLIDING = "sliding";
     public static final Set<String> KEYS = Set.of(MODE, SPACING, WINDOW, REQUESTS, IN_FLIGHT);
@@ -26,6 +28,12 @@ public record StorageRequestRateLimit(String mode, int spacingMillis, int window
                 ConfigFieldDef.number(WINDOW, "请求窗口（秒）", Integer.toString(windowSeconds)),
                 ConfigFieldDef.number(REQUESTS, "窗口内最多请求", Integer.toString(windowMaxRequests)),
                 ConfigFieldDef.number(IN_FLIGHT, "同时执行的最多请求", Integer.toString(maxInFlight)));
+    }
+
+    public static long revisionOf(Map<String, Object> config) {
+        if (config == null) return 0L;
+        Object raw = config.get(REVISION);
+        return raw instanceof Number number ? Math.max(0L, number.longValue()) : 0L;
     }
 
     public static StorageRequestRateLimit from(Map<String, Object> config, StorageRequestRateLimit fallback) {

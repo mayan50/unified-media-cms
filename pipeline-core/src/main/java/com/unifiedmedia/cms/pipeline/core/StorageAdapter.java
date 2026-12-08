@@ -40,6 +40,12 @@ public interface StorageAdapter {
     default boolean requiresRemoteQuota() { return !isLocalZeroCopy(); }
 
     /**
+     * Applies committed request-limit settings to this provider's running queues.
+     * An in-process notification. It does not read credentials or contact remote storage.
+     */
+    default void applyRequestRateLimit(StorageConnection node) { }
+
+    /**
      * 目录路径是否为云盘/远端抽象定位（需要通过面包屑解析展示名、受云盘大目录保护等）。
      * 本地与直连协议（如 WebDAV）返回 {@code false}；云盘插件默认返回 {@code true}。
      */

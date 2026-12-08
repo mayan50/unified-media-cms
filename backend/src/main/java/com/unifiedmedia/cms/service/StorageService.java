@@ -16,11 +16,15 @@ import com.unifiedmedia.cms.security.resolve.SecretConfigWriteService;
 import com.unifiedmedia.cms.security.resolve.SecretFieldUpdate;
 import com.unifiedmedia.cms.security.resolve.SecretUpdateAction;
 import com.unifiedmedia.cms.security.storage.StorageCredentialPolicy;
+import com.unifiedmedia.cms.storage.spi.StorageProviderDefinition;
+import com.unifiedmedia.cms.storage.spi.StorageRequestRateLimit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
@@ -84,6 +88,7 @@ public class StorageService {
         Map<String, Object> protectedConfig = buildProtectedConfig(
                 providerType, connectionConfig, credentialUpdates, Map.of(), true, false);
         validateConnectionConfig(providerType, protectedConfig);
+        stampRateLimitRevision(providerType, protectedConfig, Map.of());
 
         StorageNode node = StorageNode.builder()
                 .name(name)
@@ -159,6 +164,7 @@ public class StorageService {
         Map<String, Object> protectedConfig = buildProtectedConfig(
                 finalProviderType, ordinaryConfig, credentialUpdates, node.getConfig(), false, providerChanged);
         validateConnectionConfig(finalProviderType, protectedConfig);
+        stampRateLimitRevision(finalProviderType, protectedConfig, node.getConfig());
 
         if (name != null) node.setName(name);
         node.setProviderType(finalProviderType);
@@ -169,7 +175,31 @@ public class StorageService {
         StorageNode saved = storageNodeRepository.save(node);
         // 连接身份/登录状态变化后，旧容量的展示结果不能继续回显。
         capacities.invalidate(id);
+        if (protectedConfig.containsKey(StorageRequestRateLimit.REVISION)) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        adapterRegistry.getAdapter(finalProviderType).applyRequestRateLimit(saved);
+                    } catch (RuntimeException failure) {
+                        // Saving succeeded. New adapters also load the committed policy on their first request.
+                        log.warn("Storage rate limit notification deferred: node={}, error={}", id,
+                                failure.getClass().getSimpleName());
+                    }
+                }
+            });
+        }
         return saved;
+    }
+
+    private void stampRateLimitRevision(String providerType, Map<String, Object> target, Map<String, Object> previous) {
+        if (!storageCredentialPolicy.definition(providerType).capabilities()
+                .contains(StorageProviderDefinition.Capability.REQUEST_RATE_LIMIT)) {
+            return;
+        }
+        long prev = StorageRequestRateLimit.revisionOf(previous);
+        long next = Math.max(System.currentTimeMillis(), prev + 1L);
+        target.put(StorageRequestRateLimit.REVISION, next);
     }
 
     @Transactional

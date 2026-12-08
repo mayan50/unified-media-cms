@@ -42,6 +42,13 @@ public final class Cloud115Storage implements StorageProviderPlugin {
         private final StoragePluginServices services;
         Adapter(StoragePluginServices services){this.services=services;}
         public String supports(){return TYPE;}
+        @Override public void applyRequestRateLimit(StorageConnection node) {
+            var config = node.getConfig();
+            if (config.get("accountId") instanceof String account && !account.isBlank()) {
+                runtime.requests.applyPolicy(account, node.getId(), runtime.policyFor(config),
+                        StorageRequestRateLimit.revisionOf(config));
+            }
+        }
         /** 同账号多节点共用额度：身份即连接配置中的 115 账号 ID（零网络 IO）。 */
         @Override public String writeQuotaIdentity(StorageConnection node){return quotaIdentity(node);}
         @Override public String readQuotaIdentity(StorageConnection node){return quotaIdentity(node);}

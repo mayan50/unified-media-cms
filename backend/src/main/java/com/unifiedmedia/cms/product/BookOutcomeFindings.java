@@ -86,25 +86,29 @@ public final class BookOutcomeFindings {
                     name + " · " + reason));
         }
 
-        // 若执行了外部查询但未命中任何有效来源 → WARN（无外部资料兜底入库）
-        boolean emittedNoMatch = false;
+        List<MetadataCompletenessChecker.MissingMetadataField> missing = observations != null
+                && observations.metadata() != null && observations.metadata().missing() != null
+                ? observations.metadata().missing() : List.of();
+        boolean emittedNoMatchWarn = false;
         if (!metadataMatched && lookupAttempted) {
-            emittedNoMatch = true;
-            findings.add(OutcomeFinding.warn(
-                    Category.METADATA,
-                    "NO_METADATA_MATCH",
-                    "LOOKUP",
-                    "未查到外部资料，已按本地信息入库"));
+            if (missing.isEmpty()) {
+                findings.add(OutcomeFinding.info(
+                        Category.METADATA,
+                        "NO_METADATA_MATCH",
+                        "LOOKUP",
+                        "未取得补充书目资料，已按本地资料入库"));
+            } else {
+                emittedNoMatchWarn = true;
+                findings.add(OutcomeFinding.warn(
+                        Category.METADATA,
+                        "NO_METADATA_MATCH",
+                        "LOOKUP",
+                        "未查到外部资料，已按本地信息入库"));
+            }
         }
 
         // 已命中或无外部查询时，若仍缺少必填核心字段 → WARN
-        List<MetadataCompletenessChecker.MissingMetadataField> missing = observations != null
-                && observations.metadata() != null
-                && observations.metadata().missing() != null
-                && observations.metadata().missing().size() > 0
-                ? observations.metadata().missing()
-                : List.of();
-        if (!emittedNoMatch && !missing.isEmpty()) {
+        if (!emittedNoMatchWarn && !missing.isEmpty()) {
             String labels = missing.stream()
                     .filter(f -> f != null)
                     .map(f -> f.label() != null && !f.label().isBlank() ? f.label() : f.field())

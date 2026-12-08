@@ -563,11 +563,11 @@ defineExpose({ focusStep, openLogs })
           <p v-if="metadataWaiting" class="td-muted-note mb-2" data-testid="task-metadata-waiting">{{ t('taskDetail.metadataWaitingHint') }}</p>
           <slot name="lookup-panels" />
 
-          <!-- 本阶段作品级警告（如未命中外部资料兜底入库、必填字段缺失）；单个渠道风控仅展示在下方来源行，不重复渲染 -->
-          <div v-if="lookupWarnFindings.length && !task.warning?.acknowledgedAt" class="td-callout is-warn mb-3" data-testid="task-lookup-warnings">
+          <!-- 本阶段作品级警告（如未命中外部资料兜底入库、必填字段缺失）；确认后降级为弱提示仍保留原原因可溯 -->
+          <div v-if="lookupWarnFindings.length" class="td-callout mb-3" :class="task.warning?.acknowledgedAt ? 'is-info' : 'is-warn'" data-testid="task-lookup-warnings">
             <div v-for="finding in lookupWarnFindings" :key="finding.code" class="td-callout-title">
-              <v-icon icon="mdi-alert-outline" size="15" />
-              <span>{{ finding.summary }}</span>
+              <v-icon :icon="task.warning?.acknowledgedAt ? 'mdi-check-circle-outline' : 'mdi-alert-outline'" size="15" />
+              <span>{{ finding.summary }}<template v-if="task.warning?.acknowledgedAt">（已确认）</template></span>
             </div>
           </div>
 

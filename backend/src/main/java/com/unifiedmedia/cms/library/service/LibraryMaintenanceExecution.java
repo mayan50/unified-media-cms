@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.nio.file.Path;
 import java.util.*;
 
 /** 库维护复用原 Run/Task；每份清单一个任务，没有独立作业或状态机。 */
@@ -90,10 +91,12 @@ public class LibraryMaintenanceExecution {
         payload.put("paths",paths);
         payload.put("anchors",anchors==null ? List.of() : anchors.stream()
                 .map(a -> Map.of("storageName",a.storageName(),"rootPath",a.rootPath())).toList());
+        Path stagedDir = "AUDIO_IMPORT".equals(operation) && !paths.isEmpty() ? detectStagedUploadDir(paths.get(0)) : null;
+        String inputPathText = stagedDir != null ? stagedDir.toString() : library.getLocalMetadataRoot();
         PipelineJob job=transactions.execute(s -> jobs.saveAndFlush(PipelineJob.builder()
                 .name(library.getName()+" · "+switch(operation){case "SCAN_LIBRARY" -> "规范库扫描";case "SYNC" -> "资料同步";case "RESTORE" -> "资料重建";case "TXT_ASSEMBLE" -> "TXT合并净化";case "TXT_UNDO" -> "撤销TXT选用";case "TXT_SELECT" -> "正文阅读选用";case "AUDIO_IMPORT" -> "有声书整理";default -> "缓存释放";}+" · "+UUID.randomUUID().toString().substring(0,8))
                 .status("PENDING").triggerMode("MANUAL").sourceFileAction("NONE")
-                .inputPathText(library.getLocalMetadataRoot()).jobConfigs(Map.of()).libraryScanRequest(payload).build()));
+                .inputPathText(inputPathText).jobConfigs(Map.of()).libraryScanRequest(payload).build()));
         var run=jobService.startRun(job.getId());
         boolean accepted = runExecutor.dispatch("start",run.getId(),null,() -> runExecutor.executeRun(run.getId()));
         if ("AUDIO_IMPORT".equals(operation)) {
@@ -186,5 +189,25 @@ public class LibraryMaintenanceExecution {
             events.changed(tasks.findById(task.getId()).orElseThrow());
         }
         cancellation.throwIfCancellationRequested(run.getId());
+    }
+
+    /** 识别拖入上传的 staged-uploads/drop-* 暂存根目录，写入 inputPathText 供暂存引用保护与完结回收对齐。 */
+    private static Path detectStagedUploadDir(String filePath) {
+        if (filePath == null || filePath.isBlank()) return null;
+        try {
+            Path cur = Path.of(filePath).toAbsolutePath().normalize().getParent();
+            while (cur != null && cur.getParent() != null) {
+                Path name = cur.getFileName();
+                Path parentName = cur.getParent().getFileName();
+                if (name != null && name.toString().startsWith("drop-")
+                        && parentName != null && "staged-uploads".equals(parentName.toString())) {
+                    return cur;
+                }
+                cur = cur.getParent();
+            }
+        } catch (RuntimeException ignored) {
+            // 非法路径保持原样
+        }
+        return null;
     }
 }

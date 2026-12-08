@@ -14,7 +14,7 @@ final class Cloud115Runtime {
     final Cloud115Client client;final AccountRequests requests;
     private final Set<String> invalid=ConcurrentHashMap.newKeySet();
     private final Map<String,AtomicLong> revisions=new ConcurrentHashMap<>();
-    private record RequestScope(UUID nodeId, AccountRequests.RateLimitPolicy policy) {}
+    private record RequestScope(UUID nodeId, AccountRequests.RateLimitPolicy policy, long policyRevision) {}
     private final ThreadLocal<RequestScope> currentScope = new ThreadLocal<>();
     Cloud115Runtime(){this(new Cloud115Client(),new AccountRequests());}
     Cloud115Runtime(Cloud115Client client,AccountRequests requests){this.client=client;this.requests=requests;}
@@ -26,7 +26,7 @@ final class Cloud115Runtime {
     }
     <T> T withNode(UUID nodeId, Map<String, Object> config, Supplier<T> operation) {
         var previous = currentScope.get();
-        currentScope.set(new RequestScope(nodeId, policyFor(config)));
+        currentScope.set(new RequestScope(nodeId, policyFor(config), StorageRequestRateLimit.revisionOf(config)));
         try {
             return operation.get();
         } finally {
@@ -34,7 +34,7 @@ final class Cloud115Runtime {
             else currentScope.set(previous);
         }
     }
-    private AtomicLong revision(String account){synchronized(revisions){if(!revisions.containsKey(account)&&revisions.size()>=128)throw new StorageProviderException(RATE_LIMITED);return revisions.computeIfAbsent(account,k->new AtomicLong());}}
+    private AtomicLong revision(String account){synchronized(revisions){if(!revisions.containsKey(account)&&revisions.size()>=128)throw new StorageProviderException(UNAVAILABLE);return revisions.computeIfAbsent(account,k->new AtomicLong());}}
     String key(String cookie){String key=Cloud115Client.digest(cookie);if(invalid.contains(key))throw new StorageProviderException(AUTH_REQUIRED);return Cloud115Client.account(cookie)+":"+key+":"+revision(Cloud115Client.account(cookie)).get()+":";}
     <T>T call(String cookie,Supplier<T> operation){
         key(cookie);
@@ -43,7 +43,7 @@ final class Cloud115Runtime {
         try{
             return scope == null
                     ? requests.request(account, ()->{key(cookie);return operation.get();})
-                    : requests.request(account, scope.nodeId(), scope.policy(), ()->{key(cookie);return operation.get();}, true);
+                    : requests.request(account, scope.nodeId(), scope.policy(), scope.policyRevision(), ()->{key(cookie);return operation.get();});
         }
         catch(StorageProviderException e){if(e.code()==AUTH_REQUIRED){
             revision(account).incrementAndGet();
@@ -68,8 +68,8 @@ final class Cloud115Runtime {
         String account = Cloud115Client.account(cookie);
         var scope = currentScope.get();
         return scope == null
-                ? requests.longPoll(account, operation)
-                : requests.request(account, scope.nodeId(), scope.policy(), operation, false);
+                ? requests.transfer(account, null, requests.policy(), 0L, operation)
+                : requests.transfer(account, scope.nodeId(), scope.policy(), scope.policyRevision(), operation);
     }
     void refresh(String cookie){key(cookie);changed(cookie);}
     void changed(String cookie){revision(Cloud115Client.account(cookie)).incrementAndGet();requests.invalidate(Cloud115Client.account(cookie)+":");}

@@ -569,9 +569,16 @@ async function submit() {
       ...(singleFile.value&&metadataChoice.value?{metadataChoiceId:metadataChoice.value}:singleFile.value&&(manualTitle.value.trim()||manualAuthor.value.trim())?{identity:Object.fromEntries(Object.entries({title:manualTitle.value.trim(),author:manualAuthor.value.trim()}).filter(([,value])=>!!value))}:{}),
       ...(policyMode.value==='custom'&&internetSupplement.value.enabled&&internetState.value.configuration?{internetPlan:{model:internetState.value.configuration.modelSelection??null,mode:internetState.value.configuration.mode,providers:internetState.value.configuration.providers}}:{}),
       capabilityOverrides:policyMode.value==='inherit'?{}:Object.fromEntries(Object.entries(effectiveOverrides.value).filter(([id,values])=>[...metadataSources.value,...extensions.value].some(source=>source.id===id)&&Object.keys(values).length>0)),
-      options: { ...options, ...(targetConflictPolicy.value === 'inherit' ? {} : {targetConflictPolicy: targetConflictPolicy.value}) } })
+      options: { ...options, targetConflictPolicy: targetConflictPolicy.value === 'inherit' ? (sharedPolicy.value?.targetConflictPolicy ?? 'ASK') : targetConflictPolicy.value } })
     await openRun(data)
-  } catch (e: unknown) { submitError.value = extractApiError(e, t('organizer.submitFailed')).message }
+  } catch (e: unknown) {
+    const err = extractApiError(e, t('organizer.submitFailed'))
+    if (err.jobId && err.runId) {
+      await openRun({ jobId: err.jobId, runId: err.runId })
+      return
+    }
+    submitError.value = err.message
+  }
   finally { submitting.value = false }
 }
 async function openRun({jobId,runId}:{jobId:string;runId:string}) {

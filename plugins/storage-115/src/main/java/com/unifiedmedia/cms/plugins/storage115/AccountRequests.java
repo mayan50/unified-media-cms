@@ -49,6 +49,7 @@ final class AccountRequests {
 
     private final Clock clock;
     private final RateLimitPolicy policy;
+    private final long localWaitNanos;
     private final LinkedHashMap<String,Account> accounts=new LinkedHashMap<>(16,.75f,true);
     private final LinkedHashMap<String,Cached> cache=new LinkedHashMap<>(16,.75f,true);
     private final ConcurrentMap<String,CompletableFuture<Object>> pending=new ConcurrentHashMap<>();
@@ -59,8 +60,8 @@ final class AccountRequests {
         final Map<UUID,RequestWindow> windows=new HashMap<>();
         volatile Instant until=Instant.MIN;
         int limits;
-        synchronized RequestWindow window(UUID nodeId, RateLimitPolicy policy) {
-            return windows.computeIfAbsent(nodeId, ignored -> new RequestWindow(policy));
+        synchronized RequestWindow window(UUID nodeId, RateLimitPolicy policy, long policyRevision) {
+            return windows.computeIfAbsent(nodeId, ignored -> new RequestWindow(policy, policyRevision));
         }
         synchronized List<RequestWindow> allWindows() {
             return List.copyOf(windows.values());
@@ -71,18 +72,34 @@ final class AccountRequests {
         final java.util.concurrent.locks.Condition changed=lock.newCondition();
         final ArrayDeque<Long> starts=new ArrayDeque<>();
         RateLimitPolicy policy;
-        int inFlight;
+        long policyRevision;
+        int apiInFlight;
+        int transfersInFlight;
         long lastStart;
-        RequestWindow(RateLimitPolicy policy){this.policy=policy;}
+        RequestWindow(RateLimitPolicy policy, long policyRevision){this.policy=policy;this.policyRevision=policyRevision;}
+
+        void applyPolicy(RateLimitPolicy next, long revision) {
+            if (revision > policyRevision || (revision == 0L && policyRevision == 0L)) {
+                policyRevision = revision;
+                if (!policy.equals(next)) {
+                    policy = next;
+                    changed.signalAll();
+                }
+            }
+        }
     }
     AccountRequests(){this(Clock.systemUTC(),RateLimitPolicy.fromSystemProperties());}
     AccountRequests(Clock clock,Duration spacing){this(clock,RateLimitPolicy.fixedSpacing(spacing));}
-    AccountRequests(Clock clock,RateLimitPolicy policy){this.clock=clock;this.policy=policy;}
+    AccountRequests(Clock clock,RateLimitPolicy policy){this(clock,policy,Duration.ofSeconds(25));}
+    AccountRequests(Clock clock,RateLimitPolicy policy,Duration localWaitTimeout){
+        this.clock=clock;this.policy=policy;
+        this.localWaitNanos=Math.max(TimeUnit.MILLISECONDS.toNanos(10),localWaitTimeout.toNanos());
+    }
     RateLimitPolicy policy(){return policy;}
     private synchronized Account account(String id){
         var a=accounts.get(id);if(a!=null)return a;
         // Never evict live limiters: otherwise many connections could bypass an account's cooldown.
-        if(accounts.size()>=128)throw new StorageProviderException(RATE_LIMITED);
+        if(accounts.size()>=128)throw new StorageProviderException(UNAVAILABLE);
         a=new Account();accounts.put(id,a);return a;
     }
     /** 该账号是否处于限频冷却（写入闸门据此把新写入件留在队列等待，冷却解除后重扫描放行）。 */
@@ -100,27 +117,46 @@ final class AccountRequests {
         var lock=account(id).writes;lock.lock();
         try{return operation.get();}finally{lock.unlock();}
     }
+    private enum RequestKind { API, LONG_POLL, TRANSFER }
+
     <T>T request(String id,Supplier<T> operation){
-        return request(id,null,policy,operation,true);
+        return request(id,null,policy,0L,operation);
     }
-    <T>T longPoll(String id,Supplier<T> operation){return request(id,null,policy,operation,false);}
-    <T>T request(String id,UUID nodeId,RateLimitPolicy policy,Supplier<T> operation,boolean countInFlight){
+    <T>T longPoll(String id,Supplier<T> operation){
+        return request(id,null,policy,0L,operation,RequestKind.LONG_POLL);
+    }
+    <T>T request(String id,UUID nodeId,RateLimitPolicy policy,long revision,Supplier<T> operation){
+        return request(id,nodeId,policy,revision,operation,RequestKind.API);
+    }
+    <T>T transfer(String id,UUID nodeId,RateLimitPolicy policy,long revision,Supplier<T> operation){
+        return request(id,nodeId,policy,revision,operation,RequestKind.TRANSFER);
+    }
+    void applyPolicy(String accountId, UUID nodeId, RateLimitPolicy policy, long revision) {
+        var window = account(accountId).window(nodeId, policy, revision);
+        window.lock.lock();
+        try {
+            window.applyPolicy(policy, revision);
+        } finally {
+            window.lock.unlock();
+        }
+    }
+
+    private <T>T request(String id,UUID nodeId,RateLimitPolicy policy,long policyRevision,Supplier<T> operation,RequestKind kind){
         long queuedAt = LOG.isLoggable(System.Logger.Level.DEBUG) ? System.nanoTime() : 0L;
         var a=account(id);
-        var window=a.window(nodeId,policy);
+        var window=a.window(nodeId,policy,policyRevision);
         try{
-            if(!window.lock.tryLock(25,TimeUnit.SECONDS))throw new StorageProviderException(RATE_LIMITED);
+            // 本地排队等锁/等并发槽位超时属于本机繁忙（UNAVAILABLE），绝不抛 RATE_LIMITED 误触发账号风控冷却
+            if(!window.lock.tryLock(localWaitNanos,TimeUnit.NANOSECONDS))throw new StorageProviderException(UNAVAILABLE);
             try{
-                if(!window.policy.equals(policy)){
-                    window.policy=policy;
-                    window.changed.signalAll();
-                }
-                long capacityWait=TimeUnit.SECONDS.toNanos(25);
+                window.applyPolicy(policy, policyRevision);
+                long capacityWait=localWaitNanos;
                 while(true){
                     if(clock.instant().isBefore(a.until))throw new StorageProviderException(RATE_LIMITED,remainingSeconds(a.until));
                     var current=window.policy;
-                    if((countInFlight||!current.isSlidingWindow())&&window.inFlight>=current.maxInFlight()){
-                        if(capacityWait<=0)throw new StorageProviderException(RATE_LIMITED);
+                    int inFlight = window.apiInFlight + (current.isSlidingWindow() ? window.transfersInFlight : 0);
+                    if ((kind != RequestKind.LONG_POLL || !current.isSlidingWindow()) && inFlight >= current.maxInFlight()) {
+                        if(capacityWait<=0)throw new StorageProviderException(UNAVAILABLE);
                         capacityWait=window.changed.awaitNanos(capacityWait);
                         continue;
                     }
@@ -141,17 +177,19 @@ final class AccountRequests {
                     }
                     if(current.isSlidingWindow())window.starts.addLast(now);
                     window.lastStart=now;
-                    if(countInFlight)window.inFlight++;
+                    if (kind == RequestKind.API) window.apiInFlight++;
+                    if (kind == RequestKind.TRANSFER) window.transfersInFlight++;
                     break;
                 }
             }finally{window.lock.unlock();}
         }catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new StorageProviderException(UNAVAILABLE);}
         try{return executeTimed(a,operation,queuedAt);}
         finally{
-            if(countInFlight){
+            if (kind != RequestKind.LONG_POLL) {
                 window.lock.lock();
                 try{
-                    window.inFlight--;
+                    if (kind == RequestKind.API) window.apiInFlight--;
+                    else window.transfersInFlight--;
                     window.changed.signalAll();
                 }finally{window.lock.unlock();}
             }

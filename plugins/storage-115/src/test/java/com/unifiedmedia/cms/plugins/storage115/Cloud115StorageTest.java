@@ -58,6 +58,37 @@ class Cloud115StorageTest {
     }
     Cloud115Runtime runtime(Fake api){return new Cloud115Runtime(new Cloud115Client(api),new AccountRequests(Clock.systemUTC(),Duration.ZERO));}
     static Node node(){return new Node(UUID.randomUUID(),Map.of("accountId","12345","cookie",COOKIE));}
+
+    @Test
+    void savedRateLimitWakesAQueuedRequestWithoutAnotherProviderRequest() throws Exception {
+        var client = new Cloud115Client((method, uri, headers, body) -> fail("Applying a policy needs no HTTP"));
+        var runtime = new Cloud115Runtime(client, new AccountRequests(Clock.systemUTC(), Duration.ZERO));
+        var adapter = new Cloud115Storage(runtime, (uri, cookie, file, size, access) -> {}).createAdapter(services());
+        UUID id = UUID.randomUUID();
+        Map<String, Object> oldConfig = Map.of("accountId", "12345",
+                StorageRequestRateLimit.MODE, StorageRequestRateLimit.FIXED,
+                StorageRequestRateLimit.SPACING, 30_000, StorageRequestRateLimit.REVISION, 1L);
+        runtime.withNode(id, oldConfig, () -> runtime.call(COOKIE, () -> "first"));
+
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var started = new CountDownLatch(1);
+            var queued = pool.submit(() -> runtime.withNode(id, oldConfig, () -> {
+                started.countDown();
+                return runtime.call(COOKIE, () -> "released");
+            }));
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            assertThrows(TimeoutException.class, () -> queued.get(100, TimeUnit.MILLISECONDS));
+
+            adapter.applyRequestRateLimit(new Node(id, Map.of("accountId", "12345",
+                    StorageRequestRateLimit.MODE, StorageRequestRateLimit.FIXED,
+                    StorageRequestRateLimit.SPACING, 1, StorageRequestRateLimit.REVISION, 2L)));
+            assertEquals("released", queued.get(2, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     @Test void deletesOnlyTheSameEmptyDirectoryAfterRefreshingItsChildren() {
         var files = new AtomicInteger(1);
         var deletes = new AtomicInteger();

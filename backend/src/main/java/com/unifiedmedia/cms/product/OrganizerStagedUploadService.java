@@ -252,11 +252,13 @@ public class OrganizerStagedUploadService {
 
     private int countReferencingRuns(String dirPath) {
         String prefix = dirPath.endsWith("/") ? dirPath + "%" : dirPath + "/%";
+        String snapshotLike = "%" + dirPath + "%";
         Integer count = jdbc.queryForObject(
                 "SELECT count(DISTINCT r.id) FROM pipeline_runs r "
                         + "LEFT JOIN pipeline_tasks t ON t.run_id = r.id "
-                        + "WHERE r.input_path_snapshot = ? OR t.file_path LIKE ?",
-                Integer.class, dirPath, prefix);
+                        + "WHERE r.input_path_snapshot = ? OR t.file_path LIKE ? "
+                        + "OR CAST(r.library_scan_request_snapshot AS TEXT) LIKE ?",
+                Integer.class, dirPath, prefix, snapshotLike);
         return count == null ? 0 : count;
     }
 
@@ -265,29 +267,33 @@ public class OrganizerStagedUploadService {
      */
     private boolean isReleasableAfterRuns(String dirPath) {
         String prefix = dirPath.endsWith("/") ? dirPath + "%" : dirPath + "/%";
+        String snapshotLike = "%" + dirPath + "%";
         Integer activeRuns = jdbc.queryForObject(
                 "SELECT count(DISTINCT r.id) FROM pipeline_runs r "
                         + "LEFT JOIN pipeline_tasks t ON t.run_id = r.id "
-                        + "WHERE (r.input_path_snapshot = ? OR t.file_path LIKE ?) "
+                        + "WHERE (r.input_path_snapshot = ? OR t.file_path LIKE ? "
+                        + "OR CAST(r.library_scan_request_snapshot AS TEXT) LIKE ?) "
                         + "AND r.status IN ('QUEUED','RUNNING','CANCELLING','PENDING_ARBITRATION')",
-                Integer.class, dirPath, prefix);
+                Integer.class, dirPath, prefix, snapshotLike);
         if (activeRuns != null && activeRuns > 0) {
             return false;
         }
         Integer resumableTasks = jdbc.queryForObject(
                 "SELECT count(*) FROM pipeline_tasks t "
                         + "JOIN pipeline_runs r ON r.id = t.run_id "
-                        + "WHERE (r.input_path_snapshot = ? OR t.file_path LIKE ?) "
+                        + "WHERE (r.input_path_snapshot = ? OR t.file_path LIKE ? "
+                        + "OR CAST(r.library_scan_request_snapshot AS TEXT) LIKE ?) "
                         + "AND t.status IN ('PENDING','QUEUED','RUNNING','PENDING_ARBITRATION','FAILED')",
-                Integer.class, dirPath, prefix);
+                Integer.class, dirPath, prefix, snapshotLike);
         if (resumableTasks != null && resumableTasks > 0) {
             return false;
         }
         Integer failedWithoutTasks = jdbc.queryForObject(
                 "SELECT count(*) FROM pipeline_runs r "
-                        + "WHERE r.input_path_snapshot = ? AND r.status = 'FAILED' "
+                        + "WHERE (r.input_path_snapshot = ? OR CAST(r.library_scan_request_snapshot AS TEXT) LIKE ?) "
+                        + "AND r.status = 'FAILED' "
                         + "AND NOT EXISTS (SELECT 1 FROM pipeline_tasks t WHERE t.run_id = r.id)",
-                Integer.class, dirPath);
+                Integer.class, dirPath, snapshotLike);
         return failedWithoutTasks == null || failedWithoutTasks == 0;
     }
 

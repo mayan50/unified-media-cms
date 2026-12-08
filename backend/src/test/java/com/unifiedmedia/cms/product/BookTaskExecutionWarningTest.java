@@ -25,8 +25,32 @@ class BookTaskExecutionWarningTest {
         assertTrue(findings.stream().noneMatch(f -> f.summary().contains("private diagnostic")));
         assertFalse(OutcomeFinding.hasWarning(findings));
     }
-    @Test void noExternalMetadataMatchedProducesClearWarningWithoutBlamingSourceErrorAlone() throws Exception {
-        var findings = execute(true, List.of(), 0, "WARN", List.of(), false, true);
+    @Test void allSourcesErroredWithCompleteLocalMetadataStaysInformational() throws Exception {
+        var findings = execute(true, List.of(), 0, "SUCCESS", List.of(), false, true);
+        assertFalse(OutcomeFinding.hasWarning(findings));
+        assertTrue(findings.stream().anyMatch(f -> f.level() == OutcomeFinding.Level.INFO && "NO_METADATA_MATCH".equals(f.code())));
+        assertTrue(findings.stream().anyMatch(f -> f.level() == OutcomeFinding.Level.INFO && f.code().startsWith("SOURCE_UNAVAILABLE:")));
+    }
+    @Test void noSourceMatchWithCompleteLocalMetadataStaysInformational() throws Exception {
+        var findings = execute(true, List.of(), 0, "SUCCESS", List.of(), false, false);
+        assertTrue(findings.stream().anyMatch(f -> f.level() == OutcomeFinding.Level.INFO && "NO_METADATA_MATCH".equals(f.code())));
+    }
+    @Test void allSourcesErroredWithMissingCoreFieldsStillWarns() {
+        var observations = mock(BookTaskContentWorkflow.Observations.class, RETURNS_DEEP_STUBS);
+        when(observations.information().identity().assistance()).thenReturn("DISABLED");
+        when(observations.information().file().warnings()).thenReturn(List.of());
+        when(observations.selected()).thenReturn(null);
+        when(observations.internet()).thenReturn(null);
+        when(observations.supplements()).thenReturn(List.of());
+        when(observations.metadata().missing()).thenReturn(List.of(
+                new MetadataCompletenessChecker.MissingMetadataField("author", "作者")));
+        when(observations.sources()).thenReturn(new BookMetadataStage.Result(List.of(
+                new BookMetadataStage.SourceResult("fanqie",
+                        new BookMetadataPlugin.Result(BookMetadataPlugin.Status.ERROR, Map.of(), null, false, List.of("private"), null),
+                        "番茄小说")), false));
+        var findings = BookOutcomeFindings.evaluate(new BookOutcomeFindings.Input(
+                observations, new BookCoverPreparationStage.Result(List.of(), 0), false, null, false, false, false, false));
+        assertTrue(OutcomeFinding.hasWarning(findings));
         assertTrue(findings.stream().anyMatch(f -> f.level() == OutcomeFinding.Level.WARN && "NO_METADATA_MATCH".equals(f.code())));
         assertTrue(findings.stream().anyMatch(f -> f.level() == OutcomeFinding.Level.INFO && f.code().startsWith("SOURCE_UNAVAILABLE:")));
     }
@@ -123,6 +147,9 @@ class BookTaskExecutionWarningTest {
         var sources = new ArrayList<BookMetadataStage.SourceResult>();
         if (matched) sources.add(new BookMetadataStage.SourceResult("jjwxc",
                 new BookMetadataPlugin.Result(BookMetadataPlugin.Status.FOUND, Map.of(), null, complete, warnings, null),
+                "晋江文学城"));
+        if (!matched && !secondSourceFailed) sources.add(new BookMetadataStage.SourceResult("jjwxc",
+                new BookMetadataPlugin.Result(BookMetadataPlugin.Status.NOT_FOUND, Map.of(), null, false, List.of(), null),
                 "晋江文学城"));
         if (secondSourceFailed) sources.add(new BookMetadataStage.SourceResult("fanqie",
                 new BookMetadataPlugin.Result(BookMetadataPlugin.Status.ERROR, Map.of(), null, false,

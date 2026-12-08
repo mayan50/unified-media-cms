@@ -36,6 +36,7 @@ final class PluginStorageAdapter implements StorageAdapter {
  @Override public boolean isLocalZeroCopy(){return delegate.isLocalZeroCopy();}
  @Override public boolean requiresRemoteQuota(){return delegate.requiresRemoteQuota();}
  @Override public boolean isCloudStorage(){return delegate.isCloudStorage();}
+ @Override public void applyRequestRateLimit(StorageConnection n){delegate.applyRequestRateLimit(n);}
  @Override public WatchCapabilities watchCapabilities(){return delegate.watchCapabilities();}
  @Override public boolean supportsHashImport(){return has(HASH_IMPORT)&&delegate.supportsHashImport();}
  @Override public boolean supportsHashImportBatch(){return has(HASH_IMPORT)&&delegate.supportsHashImportBatch();}
