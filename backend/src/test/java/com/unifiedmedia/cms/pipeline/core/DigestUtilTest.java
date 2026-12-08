@@ -10,7 +10,7 @@ import java.nio.file.Path;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * DigestUtil 单元测试 — 验证采样式 MD5 的正确性。
+ * DigestUtil 单元测试 — 验证完整字节 SHA-256，不接受采样盲区。
  */
 class DigestUtilTest {
 
@@ -33,17 +33,18 @@ class DigestUtilTest {
         Files.writeString(file, "");
         String hash = DigestUtil.computeContentHash(file);
         assertNotNull(hash);
-        assertEquals(32, hash.length()); // MD5 = 32 hex chars
+        assertEquals(64, hash.length());
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", hash);
         assertEquals(hash, DigestUtil.computeContentHash(file));
     }
 
     @Test
-    void smallFile_returnsConsistentMd5() throws IOException {
+    void smallFile_returnsConsistentSha256() throws IOException {
         Path file = tempDir.resolve("small.txt");
         Files.writeString(file, "Hello, World!");
         String hash = DigestUtil.computeContentHash(file);
         assertNotNull(hash);
-        assertEquals(32, hash.length());
+        assertEquals(64, hash.length());
         // 同内容应得到相同结果
         assertEquals(hash, DigestUtil.computeContentHash(file));
     }
@@ -68,8 +69,8 @@ class DigestUtilTest {
     }
 
     @Test
-    void largeFile_sampledHash() throws IOException {
-        // 创建 >16MB 的文件（触发采样模式）
+    void largeFile_fullHash() throws IOException {
+        // 大于旧采样阈值仍读取所有字节。
         Path file = tempDir.resolve("large.bin");
         byte[] chunk = new byte[1024];
         for (int i = 0; i < chunk.length; i++) chunk[i] = (byte) (i & 0xFF);
@@ -80,7 +81,7 @@ class DigestUtilTest {
         }
         String hash = DigestUtil.computeContentHash(file);
         assertNotNull(hash);
-        assertEquals(32, hash.length());
+        assertEquals(64, hash.length());
         assertEquals(hash, DigestUtil.computeContentHash(file));
     }
 
@@ -122,5 +123,21 @@ class DigestUtilTest {
         }
         assertEquals(Files.size(file1), Files.size(file2));
         assertNotEquals(DigestUtil.computeContentHash(file1), DigestUtil.computeContentHash(file2));
+    }
+
+    @Test
+    void changeOutsideOldSamplingWindowsChangesIdentity() throws IOException {
+        Path file = tempDir.resolve("updated-novel.txt");
+        try (var channel = java.nio.channels.FileChannel.open(file,
+                java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE)) {
+            channel.position(17L * 1024 * 1024 - 1);
+            channel.write(java.nio.ByteBuffer.wrap(new byte[]{0}));
+        }
+        String before = DigestUtil.computeContentHash(file);
+        try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE)) {
+            channel.position(1024 * 1024);
+            channel.write(java.nio.ByteBuffer.wrap(new byte[]{1}));
+        }
+        assertNotEquals(before, DigestUtil.computeContentHash(file));
     }
 }

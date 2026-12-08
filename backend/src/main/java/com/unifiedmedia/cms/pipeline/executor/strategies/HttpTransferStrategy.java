@@ -1,7 +1,9 @@
 package com.unifiedmedia.cms.pipeline.executor.strategies;
 
-import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageConnection;
 import com.unifiedmedia.cms.pipeline.core.*;
+import com.unifiedmedia.cms.pipeline.fetch.RemoteArtifactDownloader;
+import com.unifiedmedia.cms.pipeline.fetch.RemoteFetchException;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -10,32 +12,20 @@ import org.apache.tika.mime.MimeType;
 import org.apache.tika.mime.MimeTypes;
 import org.springframework.stereotype.Component;
 
-import java.io.InputStream;
-import java.util.Locale;
-import java.net.URI;
-import java.util.Locale;
-import java.net.http.HttpClient;
-import java.util.Locale;
-import java.net.http.HttpRequest;
-import java.util.Locale;
-import java.net.http.HttpResponse;
-import java.util.Locale;
 import java.nio.file.Files;
-import java.util.Locale;
 import java.nio.file.Path;
-import java.util.Locale;
-import java.time.Duration;
 import java.util.Locale;
 
 /**
- * HTTP 搬运策略 — 处理 http:// 和 https:// 协议。
+ * HTTP 搬运策略 — 处理 http:// 和 https:// 协议（REMOTE-01 收口后）。
  * <p>
- * 下载网络文件到临时沙盒，通过 Content-Type / Tika 推断真实文件后缀，
- * 修正 relativePath 后上传到目标存储节点。
+ * 本策略只负责"下载结果 → StorageAdapter"的衔接；URI/主机/IP/重定向/大小/超时/
+ * 临时文件生命周期全部集中在 {@link RemoteArtifactDownloader}（唯一下载边界，
+ * 每一跳经 {@link com.unifiedmedia.cms.pipeline.fetch.RemoteArtifactFetchPolicy} 校验）。
  * <p>
- * 核心改进：不再依赖 URL 后缀判断文件类型。
- * 像 novelimage.php 这种动态图片接口，URL 路径含 .php 但实际返回 image/jpeg，
- * 现在能正确识别并修正落盘文件名。
+ * 下载成功后仍用 Tika 按内容推断真实后缀，修正 relativePath（旧命令兼容行为；
+ * 显式 PublicationPlan 路径保持权威不被改写）。临时文件在成功/失败所有路径下
+ * 由下载器或本策略 finally 删除。
  */
 @Slf4j
 @Component
@@ -43,14 +33,10 @@ import java.util.Locale;
 public class HttpTransferStrategy implements VfsTransferStrategy {
 
     private final StorageAdapterRegistry adapterRegistry;
+    private final RemoteArtifactDownloader downloader;
 
     private static final Tika TIKA = new Tika();
     private static final MimeTypes MIME_TYPES = MimeTypes.getDefaultMimeTypes();
-
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(30))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
 
     @Override
     public boolean supports(String source) {
@@ -58,36 +44,52 @@ public class HttpTransferStrategy implements VfsTransferStrategy {
     }
 
     @Override
-    public VfsFile transfer(VfsSaveCommand cmd, StorageNode targetNode, String relativePath) {
+    public VfsFile transfer(VfsSaveCommand cmd, StorageConnection targetNode, String relativePath) {
         StorageAdapter adapter = adapterRegistry.getAdapter(targetNode.getProviderType());
-
+        Path tempFile = null;
         try {
-            // 1. 下载到临时沙盒（保留原始 URL 文件名）
-            Path tempFile = downloadToSandbox(cmd.source(), targetNode.getId().toString());
+            // 1. 受控下载（SSRF 校验 + 手工重定向 + 大小上限 + 随机临时文件名）
+            RemoteArtifactDownloader.DownloadedArtifact artifact = downloader.download(cmd.source());
+            tempFile = artifact.tempFile();
+            String contentHash = com.unifiedmedia.cms.pipeline.core.DigestUtil.computeContentHash(tempFile);
+            if (contentHash == null) throw new IllegalStateException("下载产物内容身份不可验证");
 
             // 2. 推断真实文件后缀，修正 relativePath
             String detectedExt = detectExtensionFromContent(tempFile);
-            String correctedRelativePath = correctRelativePath(relativePath, detectedExt);
+            // 显式 PublicationPlan 路径是发布闭环唯一权威，不能因内容推断悄悄改写。
+            // 旧命令仍保持历史的格式修正兼容行为。
+            String correctedRelativePath = cmd.targetRelativePath() != null
+                    ? relativePath : correctRelativePath(relativePath, detectedExt);
 
             // 3. 上传到目标节点（使用修正后的路径）
-            adapter.uploadFromSandbox(targetNode, tempFile, correctedRelativePath);
+            String displayName=VfsFileUtils.extractFileName(correctedRelativePath);
+            correctedRelativePath=adapter.publishFromSandbox(targetNode, tempFile, correctedRelativePath);
 
             // 4. 获取文件大小
             long fileSize = Files.size(tempFile);
 
-            // 5. 清理临时文件
-            try { Files.deleteIfExists(tempFile); } catch (Exception ignored) {}
-
             log.info("[HttpTransferStrategy] Downloaded: {} -> node {} / {}, size={}, detectedExt={}",
-                    cmd.source(), targetNode.getName(), correctedRelativePath, fileSize, detectedExt);
+                    cmd.safeSourceDescription(), targetNode.getName(), correctedRelativePath, fileSize, detectedExt);
 
-            return VfsFileUtils.buildResult(targetNode, correctedRelativePath,
-                    VfsFileUtils.extractFileName(correctedRelativePath),
-                    guessMimeType(correctedRelativePath),
-                    MediaFormat.fromExtension(correctedRelativePath), fileSize);
+            VfsFile result = VfsFileUtils.buildResult(targetNode, correctedRelativePath,
+                    displayName,
+                    guessMimeType(displayName),
+                    MediaFormat.fromExtension(displayName), fileSize);
+            result.setContentHash(contentHash);
+            return result;
 
+        } catch (RemoteFetchException e) {
+            // 稳定错误码 + 脱敏 detail（不含原 URL/query/本机路径/底层 message）
+            throw new RuntimeException("HTTP 下载失败 [" + e.codeName() + "]: " + e.getMessage());
         } catch (Exception e) {
-            throw new RuntimeException("HTTP 下载失败: " + cmd.source(), e);
+            // 上传等其他失败：不把底层异常链带出去（可能含完整 URL 或本机临时路径）
+            throw new RuntimeException("HTTP 搬运失败: " + cmd.safeSourceDescription()
+                    + "（" + e.getClass().getSimpleName() + "）");
+        } finally {
+            // 成功与失败路径统一清理：只删本次下载器返回的临时文件
+            if (tempFile != null) {
+                downloader.deleteTempFile(tempFile);
+            }
         }
     }
 
@@ -99,7 +101,7 @@ public class HttpTransferStrategy implements VfsTransferStrategy {
      * 通过文件内容推断真实扩展名。
      * 优先用 Tika 读取文件魔数，最稳。
      */
-    private String detectExtensionFromContent(Path file) {
+    private static String detectExtensionFromContent(Path file) {
         try {
             String mimeType = TIKA.detect(file);
             MimeType mt = MIME_TYPES.forName(mimeType);
@@ -109,7 +111,9 @@ public class HttpTransferStrategy implements VfsTransferStrategy {
                 return ext.startsWith(".") ? ext.substring(1) : ext;
             }
         } catch (Exception e) {
-            log.warn("[HttpTransferStrategy] Tika detection failed, fallback to URL extension: {}", e.getMessage());
+            // Tika 的 message 可能包含本机临时绝对路径，只记录异常类型。
+            log.warn("[HttpTransferStrategy] Tika detection failed, fallback to URL extension: {}",
+                    e.getClass().getSimpleName());
         }
         return null;
     }
@@ -119,7 +123,7 @@ public class HttpTransferStrategy implements VfsTransferStrategy {
      * 如果 URL 后缀不是图片格式（如 .php），且推断出了真实后缀（如 jpg），替换之。
      * 如果 URL 后缀本来就是图片格式，且推断结果一致，则不替换。
      */
-    private String correctRelativePath(String relativePath, String detectedExt) {
+    private static String correctRelativePath(String relativePath, String detectedExt) {
         if (detectedExt == null || detectedExt.isBlank()) return relativePath;
 
         int dotIdx = relativePath.lastIndexOf('.');
@@ -142,49 +146,19 @@ public class HttpTransferStrategy implements VfsTransferStrategy {
         return relativePath.substring(0, dotIdx + 1) + detectedExt;
     }
 
-    private boolean isImageExtension(String ext) {
+    private static boolean isImageExtension(String ext) {
         return java.util.Set.of("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "tiff", "tif", "avif", "ico")
                 .contains(ext);
-    }
-
-    // ═══════════════════════════════════════
-    //  下载
-    // ═══════════════════════════════════════
-
-    private Path downloadToSandbox(String url, String taskId) throws Exception {
-        Path sandboxDir = Path.of("/tmp/unified-media-cms/http-cache", taskId);
-        Files.createDirectories(sandboxDir);
-
-        String fileName = VfsFileUtils.extractFileName(url);
-        if (fileName == null || fileName.isBlank()) {
-            fileName = "download_" + System.currentTimeMillis();
-        }
-
-        Path targetFile = sandboxDir.resolve(fileName);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofMinutes(10))
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                .GET()
-                .build();
-
-        HttpResponse<InputStream> response = httpClient.send(
-                request, HttpResponse.BodyHandlers.ofInputStream());
-
-        if (response.statusCode() >= 400) {
-            throw new RuntimeException("HTTP 请求失败: " + response.statusCode());
-        }
-
-        try (InputStream is = response.body()) {
-            Files.copy(is, targetFile);
-        }
-
-        return targetFile;
     }
 
     private String guessMimeType(String fileName) {
         MediaFormat fmt = MediaFormat.fromExtension(fileName);
         return fmt.getMimeType();
+    }
+
+    /** Preserve the existing MIME correction contract without uploading in the preparation step. */
+    public static String preparedTargetPath(VfsSaveCommand command, String address, Path bytes) {
+        return command.targetRelativePath() != null ? address
+                : correctRelativePath(address, detectExtensionFromContent(bytes));
     }
 }

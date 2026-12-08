@@ -6,9 +6,7 @@ import lombok.*;
 import lombok.experimental.SuperBuilder;
 
 @Entity
-@Table(name = "storage_routings", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_routing_category_role", columnNames = {"media_category", "attachment_role"})
-})
+@Table(name = "storage_routings")
 @Getter
 @Setter
 @EqualsAndHashCode(callSuper = true, exclude = "primaryNode")
@@ -16,6 +14,9 @@ import lombok.experimental.SuperBuilder;
 @NoArgsConstructor
 @AllArgsConstructor
 public class StorageRouting extends BaseEntity {
+
+    @Column(name = "library_id")
+    private java.util.UUID libraryId;
 
     /**
      * 资产大类，如 BOOK, VIDEO。支持统配符 ALL。
@@ -35,15 +36,19 @@ public class StorageRouting extends BaseEntity {
      */
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "primary_node_id", nullable = false, foreignKey = @ForeignKey(name = "fk_routing_storage_node"))
+    @JoinColumn(name = "primary_node_id", foreignKey = @ForeignKey(name = "fk_routing_storage_node"))
     private StorageNode primaryNode;
 
     /**
      * Pebble 模板语法的路径骨架。
-     * 示例: {{asset.series}}/{{asset.title}}/{{material.role}}.{{material.ext}}
+     * 示例: {{asset.title}}/{{material.fileName}}（角色不作为路径变量）
      */
     @Column(name = "path_template", nullable = false, length = 512)
     private String pathTemplate;
+
+    /** Destination directory, independent of the connection; LOCAL uses an absolute path. */
+    @Column(name = "output_directory", columnDefinition = "text")
+    private String outputDirectory;
 
     /**
      * 匹配优先级。数字越大越优先命中（在同精度级别下）。

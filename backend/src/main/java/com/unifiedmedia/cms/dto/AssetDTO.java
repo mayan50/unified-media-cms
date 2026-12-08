@@ -24,10 +24,12 @@ public class AssetDTO {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private String title;
+    private String readingStatus;
     private String mediaType;
     private Integer publishYear;
     private String coverUrl;
     private String originalTitle;
+    private java.util.List<String> aliases;
     private String tagline;
     private String summary;
     private Set<String> tagNames;
@@ -40,10 +42,11 @@ public class AssetDTO {
                 .createdAt(asset.getCreatedAt())
                 .updatedAt(asset.getUpdatedAt())
                 .title(asset.getTitle())
+                .readingStatus(asset.getReadingStatus())
                 .mediaType(asset.getMediaType())
                 .publishYear(asset.getPublishYear())
                 .coverUrl(asset.getCoverUrl())
-                .originalTitle(asset.getOriginalTitle())
+                .originalTitle(asset.getOriginalTitle()).aliases(asset.getAliases())
                 .tagline(asset.getTagline())
                 .summary(asset.getSummary())
                 .tagNames(asset.getTags() != null

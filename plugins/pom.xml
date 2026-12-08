@@ -10,16 +10,33 @@
     <packaging>pom</packaging>
 
     <modules>
+        <module>text-cover</module>
+        <module>storage-115</module>
+        <module>storage-quark</module>
+        <module>sha1-import</module>
+        <module>book-content-analysis</module>
+        <module>brave-search</module>
+        <module>serpapi-search</module>
         <module>chapter-parser</module>
         <module>epub-parser</module>
         <module>format-converter</module>
-        <module>txt-extractor</module>
-        <module>video-frame</module>
-        <module>router</module>
-        <module>wait</module>
-        <module>rename</module>
-        <module>llm-analyzer</module>
         <module>jjwxc-scraper</module>
+        <module>book-metadata</module>
+        <module>douban-scraper</module>
+        <module>qidian-scraper</module>
+        <module>bookwalker-scraper</module>
+        <module>openlibrary-scraper</module>
+        <module>googlebooks-scraper</module>
+        <module>nlc-scraper</module>
+        <module>weread-scraper</module>
+        <module>commercialpress-scraper</module>
+        <module>qimao-scraper</module>
+        <module>fanqie-scraper</module>
+        <module>seventeen-k-scraper</module>
+        <module>zongheng-scraper</module>
+        <module>changpei-scraper</module>
+        <module>qqreading-scraper</module>
+        <module>text-reader</module>
     </modules>
 
     <properties>
@@ -59,12 +76,6 @@
             <resource>
                 <directory>src/main/resources</directory>
             </resource>
-            <resource>
-                <directory>${project.basedir}</directory>
-                <includes>
-                    <include>plugin.properties</include>
-                </includes>
-            </resource>
         </resources>
         <plugins>
             <plugin>
@@ -78,33 +89,12 @@
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-antrun-plugin</artifactId>
-                <version>3.1.0</version>
-                <executions>
-                    <execution>
-                        <id>copy-plugins-to-dist</id>
-                        <phase>package</phase>
-                        <goals><goal>run</goal></goals>
-                        <configuration>
-                            <target>
-                                <mkdir dir="${project.basedir}/../plugins-dist"/>
-                                <copy todir="${project.basedir}/../plugins-dist" flatten="true">
-                                    <fileset dir="${project.basedir}">
-                                        <include name="**/target/*.jar"/>
-                                        <exclude name="**/target/*-sources.jar"/>
-                                        <exclude name="**/target/original-*.jar"/>
-                                    </fileset>
-                                </copy>
-                                <echo message="所有插件已聚合至: ${project.basedir}/../plugins-dist"/>
-                            </target>
-                        </configuration>
-                    </execution>
-                </executions>
-            </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-shade-plugin</artifactId>
                 <version>3.6.0</version>
+                <configuration>
+                    <!-- 插件模块不发布到 Maven 仓库，不生成会污染源码目录的临时 POM。 -->
+                    <createDependencyReducedPom>false</createDependencyReducedPom>
+                </configuration>
                 <executions>
                     <execution>
                         <phase>package</phase>

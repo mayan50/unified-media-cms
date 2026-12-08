@@ -17,13 +17,42 @@ import java.util.*;
 @AllArgsConstructor
 public class AssetFile extends BaseTimedEntity {
 
+    @Column(name = "content_version_id")
+    private UUID contentVersionId;
+
+    @Column(name = "publication_purpose", length = 32)
+    private String publicationPurpose;
+
+    @Column(name="publication_state", nullable=false, length=24)
+    @Builder.Default
+    private String publicationState="VALID";
+
+    /** Stored-byte encoding, separate from the version's logical document hash. */
+    @Column(name="content_encoding", nullable=false, length=32)
+    @Builder.Default
+    private String contentEncoding="IDENTITY";
+
+    @Column(name="logical_size")
+    private Long logicalSize;
+
+    /** Stable managed storage root for availability checks; not a user-facing output path. */
+    @Column(name="resource_root", columnDefinition="text")
+    private String resourceRoot;
+
+    @Column(name="resource_state", nullable=false, length=24)
+    @Builder.Default
+    private String resourceState="UNKNOWN";
+
+    @Column(name="resource_checked_at")
+    private java.time.LocalDateTime resourceCheckedAt;
+
     @Column(name = "asset_id", nullable = false)
     private UUID assetId;
 
     @Column(name = "storage_node_id", nullable = false)
     private UUID storageNodeId;
 
-    @Column(name = "remote_path", nullable = false, length = 1024)
+    @Column(name = "remote_path", nullable = false, columnDefinition = "text")
     private String remotePath;
 
     @Column(name = "file_name", nullable = false, length = 255)
@@ -46,7 +75,7 @@ public class AssetFile extends BaseTimedEntity {
     @Builder.Default
     private Map<String, Object> mediaDetails = new HashMap<>();
 
-    /** 内容指纹（MD5），小文件全量计算，大文件采样计算 */
-    @Column(name = "content_hash", length = 32)
+    /** 完整存储字节 SHA-256；压缩正文的逻辑 hash 位于 AssetContentVersion。 */
+    @Column(name = "content_hash", length = 64)
     private String contentHash;
 }

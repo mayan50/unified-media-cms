@@ -1,0 +1,65 @@
+x-infrastructure:
+  version: 1
+  postgresql:
+    database: unified_media_cms
+  redis:
+    key_prefix: "unified-media-cms:"
+
+services:
+  unified-media-cms:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        INSTALL_CALIBRE: ${INSTALL_CALIBRE:-true}
+        INSTALL_PDF_OCR: ${INSTALL_PDF_OCR:-true}
+    image: unified-media-cms:latest
+    restart: unless-stopped
+    # 默认绑定宿主机回环，供同机反向代理访问
+    ports:
+      - "${CMS_BIND_IP:-127.0.0.1}:${CMS_PORT:-8090}:8090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      # 1. 安全认证（线上务必保持 true）
+      CMS_AUTH_ENABLED: ${CMS_AUTH_ENABLED:-true}
+      CMS_AUTH_COOKIE_SECURE: ${CMS_AUTH_COOKIE_SECURE:-auto}
+      CMS_AUTH_ALLOWED_ORIGINS: ${CMS_AUTH_ALLOWED_ORIGINS:-}
+      CMS_AUTH_ISSUER: ${CMS_AUTH_ISSUER:-墨卷 Unified Media}
+      # 应急 2FA 重置（平时保持留空，仅丢手机且丢恢复码时临时填写一次并重启）
+      CMS_AUTH_RESET_2FA_USER: ${CMS_AUTH_RESET_2FA_USER:-}
+      # 新库初始化前设置随机令牌，已初始化的实例可留空。
+      CMS_AUTH_SETUP_TOKEN: ${CMS_AUTH_SETUP_TOKEN:-}
+      CMS_AUTH_REQUIRE_SETUP_TOKEN: "true"
+
+      # 2. 主密钥（用于加密 115 Cookie、LLM API Key 与 2FA TOTP 种子；务必备份！）
+      # 生成命令：openssl rand -base64 32
+      # 留空时将自动持久化在 /data/local-secrets/master.key
+      CMS_SECRET_MASTER_KEY: ${CMS_SECRET_MASTER_KEY:-}
+      CMS_SECRET_KEY_FILE: /data/local-secrets/master.key
+
+      # 3. PostgreSQL 账号与密码独立于 JDBC URL
+      DB_URL: jdbc:postgresql://${POSTGRES_HOST:?required}:${POSTGRES_PORT:-5432}/${POSTGRES_DATABASE:?required}
+      DB_USERNAME: ${POSTGRES_USERNAME:?required}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
+
+      # 4. 共享 Redis 的缓存键全部带项目命名空间。单独运行时可不启用缓存。
+      CMS_METADATA_REDIS_HOST: ${REDIS_HOST:-}
+      CMS_METADATA_REDIS_PORT: ${REDIS_PORT:-6379}
+      CMS_METADATA_REDIS_DATABASE: ${REDIS_DATABASE:-0}
+      CMS_METADATA_REDIS_USERNAME: ${REDIS_USERNAME:-}
+      CMS_METADATA_REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      CMS_METADATA_CACHE_NAMESPACE: "${REDIS_KEY_PREFIX:-unified-media-cms:}metadata:v1"
+
+      # 5. 数据目录与 JVM 内存
+      CMS_DATA_ROOT: /data
+      CMS_UPLOAD_MAX_FILE_SIZE: ${CMS_UPLOAD_MAX_FILE_SIZE:-500MB}
+      CMS_UPLOAD_MAX_REQUEST_SIZE: ${CMS_UPLOAD_MAX_REQUEST_SIZE:-600MB}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx1536m -XX:+UseG1GC}
+    volumes:
+      - type: bind
+        source: "${RUNTIME_DIR:?required}"
+        target: /data
+        bind:
+          create_host_path: false

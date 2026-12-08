@@ -17,6 +17,6 @@ public class LanguageController {
 
     @GetMapping
     public ResponseEntity<List<Language>> list() {
-        return ResponseEntity.ok(languageRepository.findAllByOrderByCodeAsc());
+        return ResponseEntity.ok(languageRepository.findAllByOrderBySortOrderAscCodeAsc());
     }
 }

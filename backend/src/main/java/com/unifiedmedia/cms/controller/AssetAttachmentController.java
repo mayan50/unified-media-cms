@@ -1,16 +1,10 @@
 package com.unifiedmedia.cms.controller;
 
 import com.unifiedmedia.cms.dto.AssetAttachmentDTO;
-import com.unifiedmedia.cms.entity.Asset;
 import com.unifiedmedia.cms.entity.AssetAttachment;
-import com.unifiedmedia.cms.entity.StorageNode;
 import com.unifiedmedia.cms.pipeline.core.AssetRole;
-import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
-import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.repository.AssetAttachmentRepository;
-import com.unifiedmedia.cms.repository.AssetRepository;
 import com.unifiedmedia.cms.service.AssetAttachmentService;
-import com.unifiedmedia.cms.service.StorageRoutingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
@@ -18,19 +12,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.io.InputStream;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.*;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.Locale;
 
 /**
@@ -43,36 +29,47 @@ import java.util.Locale;
 public class AssetAttachmentController {
 
     private final AssetAttachmentRepository attachmentRepository;
-    private final AssetRepository assetRepository;
-    private final StorageRoutingService routingService;
-    private final StorageAdapterRegistry adapterRegistry;
+    private final com.unifiedmedia.cms.content.ManualAttachmentPublication manualPublication;
+    private final com.unifiedmedia.cms.content.AttachmentTextPreview textPreview;
     private final AssetAttachmentService attachmentService;
     private final MessageSource messageSource;
-    private final TransactionTemplate transactionTemplate;
+    private final com.unifiedmedia.cms.content.ManagedResourceCleanup resourceCleanup;
+    private final com.unifiedmedia.cms.repository.AssetRepository assets;
+    private final com.unifiedmedia.cms.content.BookVersionMetadataService versionMetadata;
+    private final com.unifiedmedia.cms.content.BookVersionAttachmentService versionImages;
 
     // ═══════════════════════════════════════
     //  查询
     // ═══════════════════════════════════════
 
+    @GetMapping("/{id}/preview")
+    public com.unifiedmedia.cms.content.AttachmentTextPreview.Preview preview(@PathVariable UUID id) {
+        return textPreview.read(id);
+    }
+
     @GetMapping("/asset/{assetId}")
-    public List<AssetAttachmentDTO> listByAsset(@PathVariable UUID assetId) {
-        return attachmentRepository.findByAssetId(assetId).stream().map(this::toDTO).toList();
+    @Transactional(readOnly=true)
+    public List<AssetAttachmentDTO> listByAsset(@PathVariable UUID assetId,
+            @RequestParam(required=false) UUID contentVersionId) {
+        var owner=assets.findById(assetId).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"作品不存在"));
+        var version=contentVersionId==null?versionMetadata.selected(owner):versionImages.require(owner,contentVersionId);
+        return versionImages.list(owner,version==null?null:version.getId()).stream().map(a->editionDTO(a,version)).toList();
     }
 
     @GetMapping("/asset/{assetId}/role/{role}")
+    @Transactional(readOnly=true)
     public List<AssetAttachmentDTO> listByAssetAndRole(
             @PathVariable UUID assetId, @PathVariable String role) {
-        return attachmentRepository.findByAssetIdAndAttachmentRole(assetId, role)
-                .stream().map(this::toDTO).toList();
+        return listByAsset(assetId,null).stream().filter(a->role.equals(a.getAttachmentRole())).toList();
     }
 
     // ═══════════════════════════════════════
-    //  上传 — 走 StorageRoutingService 路由
+    //  上传 — 统一受管资源发布
     // ═══════════════════════════════════════
 
     /**
      * 上传附件。
-     * 自动通过 StorageRoutingService 决定存储节点和路径，无需前端指定。
+     * 保存到全局受管资源位置，复用校验发布与持久清理，不使用外部导出路由。
      *
      * @param assetId   资产 ID
      * @param file      上传的文件
@@ -80,112 +77,13 @@ public class AssetAttachmentController {
      * @param language  语种标记（可选，如 zh-CN, en-US），仅字幕/音轨类附件使用
      */
     @PostMapping("/upload")
-    @Transactional
     public AssetAttachmentDTO upload(
             @RequestParam("assetId") UUID assetId,
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "role", defaultValue = "COVER") String role,
             @RequestParam(value = "language", required = false) String language) {
 
-        if (file.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件不能为空");
-        }
-
-        // 校验 role 必须是 AssetRole 枚举值
-        try {
-            AssetRole.valueOf(role);
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "无效的附件角色: '" + role + "'。有效值: " + java.util.Arrays.toString(AssetRole.values()));
-        }
-
-        Asset asset = assetRepository.findById(assetId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
-                        "资产不存在: " + assetId));
-
-        String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "unknown";
-
-        // 生成标准化文件名：{role小写}-{6位随机hex}.{后缀}
-        String ext = getExtension(originalName);
-        String standardName = generateAttachmentFileName(role, ext);
-
-        // 通过路由服务决定存储位置和路径
-        String mediaCategory = asset.getMediaType() != null ? asset.getMediaType() : "BOOK";
-        Map<String, Object> ctx = Map.of(
-                "material", Map.of("role", role, "fileName", standardName,
-                        "ext", ext != null ? ext : ""),
-                "asset", Map.of("id", asset.getId().toString(),
-                        "title", asset.getTitle() != null ? asset.getTitle() : "",
-                        "mediaType", mediaCategory)
-        );
-
-        StorageRoutingService.RoutingResult routing = routingService.resolve(mediaCategory, role, ctx);
-        StorageNode targetNode = routing.storageNode();
-        String relativePath = routing.relativePath();
-
-        // 通过 StorageAdapter 写文件
-        StorageAdapter adapter = adapterRegistry.getAdapter(targetNode.getProviderType());
-
-        // 解析 basePath
-        String basePath = resolveBasePath(targetNode);
-        Path targetFile = Path.of(basePath, relativePath);
-
-        // 确保目录存在
-        try {
-            Files.createDirectories(targetFile.getParent());
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "创建目录失败: " + targetFile.getParent());
-        }
-
-        // 写文件
-        try (InputStream is = file.getInputStream()) {
-            Files.copy(is, targetFile, StandardCopyOption.REPLACE_EXISTING);
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "文件写入失败: " + e.getMessage());
-        }
-
-        // 是否为该 role 下的第一个附件——自动设为 primary
-        boolean isFirst = attachmentRepository
-                .findByAssetIdAndAttachmentRole(assetId, role).isEmpty();
-
-        // 创建 DB 记录（fileName 用标准化命名）
-        // 第一个附件设为 primary，后续附件设为 false
-        // 并发竞态由 afterCommit 的 syncCoverUrl 修复
-        AssetAttachment attachment = AssetAttachment.builder()
-                .asset(asset)
-                .storageNode(targetNode)
-                .attachmentRole(role)
-                .fileName(standardName)
-                .relativePath(relativePath)
-                .mimeType(file.getContentType())
-                .fileSize(file.getSize())
-                .isPrimary(isFirst)
-                .language(language)
-                .build();
-
-        attachmentRepository.save(attachment);
-
-        // 事务提交后同步封面等角色字段，确保能看到所有并发事务的结果
-        UUID attachmentAssetId = assetId;
-        String attachmentRole = role;
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                try {
-                    attachmentService.syncRoleField(attachmentAssetId, attachmentRole);
-                } catch (Exception e) {
-                    log.error("[Attachment] Post-commit sync failed for assetId={}, role={}: {}",
-                            attachmentAssetId, attachmentRole, e.getMessage());
-                }
-            }
-        });
-
-        log.info("[Attachment] Uploaded: assetId={}, role={}, file={}, node={}, path={}",
-                assetId, role, originalName, targetNode.getName(), relativePath);
-
-        return toDTO(attachment);
+        return toDTO(manualPublication.upload(assetId,file,role,language));
     }
 
     // ═══════════════════════════════════════
@@ -198,6 +96,13 @@ public class AssetAttachmentController {
         AssetAttachment attachment = attachmentRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Attachment not found: " + id));
+
+        var owner=assets.lockContentOwner(attachment.getAsset().getId()).orElseThrow(()->new IllegalArgumentException("作品不存在"));
+        var version=versionMetadata.selected(owner);
+        if(version!=null || "BOOK".equals(owner.getMediaType()) && "COVER".equals(attachment.getAttachmentRole())) {
+            versionImages.setPrimary(owner,version==null?null:version.getId(),attachment);
+            return editionDTO(attachment,version);
+        }
 
         attachmentRepository.clearPrimaryByAssetIdAndRole(
                 attachment.getAsset().getId(), attachment.getAttachmentRole());
@@ -231,7 +136,13 @@ public class AssetAttachmentController {
         UUID assetId = attachment.getAsset().getId();
         String role = attachment.getAttachmentRole();
 
-        // 删除物理文件
+        // Keep deletion intent in the same transaction; no physical delete before commit.
+        var owner=assets.lockContentOwner(assetId).orElseThrow(()->new IllegalArgumentException("作品不存在"));
+        var version=versionMetadata.selected(owner);
+        if(version!=null || "BOOK".equals(owner.getMediaType()) && "COVER".equals(attachment.getAttachmentRole())) {
+            versionImages.remove(owner,version==null?null:version.getId(),attachment);
+            return;
+        }
         deletePhysicalFile(attachment);
 
         attachmentRepository.deleteById(id);
@@ -248,7 +159,7 @@ public class AssetAttachmentController {
             }
         });
 
-        log.info("[Attachment] Deleted: {} (physical file removed)", id);
+        log.info("[Attachment] Deleted record and queued managed resource cleanup: {}", id);
     }
 
     // ═══════════════════════════════════════
@@ -267,6 +178,13 @@ public class AssetAttachmentController {
         AssetAttachment attachment = attachmentRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Attachment not found: " + id));
+
+        var owner=assets.lockContentOwner(attachment.getAsset().getId()).orElseThrow(()->new IllegalArgumentException("作品不存在"));
+        var version=versionMetadata.selected(owner);
+        if(version!=null) {
+            if(body.containsKey("language")) attachment=versionImages.updateLanguage(owner,version.getId(),attachment,body.get("language"));
+            return editionDTO(attachment,version);
+        }
 
         if (body.containsKey("language")) {
             attachment.setLanguage(body.get("language"));
@@ -350,6 +268,12 @@ public class AssetAttachmentController {
     //  DTO 转换
     // ═══════════════════════════════════════
 
+    private AssetAttachmentDTO editionDTO(AssetAttachment entity,com.unifiedmedia.cms.entity.AssetContentVersion version) {
+        var dto=toDTO(entity);
+        dto.setIsPrimary(versionImages.isPrimary(entity.getAsset(),version,entity));
+        return dto;
+    }
+
     private AssetAttachmentDTO toDTO(AssetAttachment entity) {
         String vfsUri = entity.getVfsUri();
 
@@ -375,49 +299,12 @@ public class AssetAttachmentController {
     //  辅助
     // ═══════════════════════════════════════
 
-    private String getExtension(String fileName) {
-        if (fileName == null) return null;
-        int dot = fileName.lastIndexOf('.');
-        return dot >= 0 ? fileName.substring(dot + 1) : null;
-    }
+
 
     /**
-     * 生成图片附件标准化文件名：{role小写}-{6位随机hex}.{ext}
-     * 例如：cover-a3f7b2.png、backdrop-9e1d4f.jpg
-     */
-    private String generateAttachmentFileName(String role, String ext) {
-        String roleLower = role != null ? role.toLowerCase(Locale.ROOT) : "file";
-        String hex = Integer.toHexString(ThreadLocalRandom.current().nextInt() & 0xFFFFFF).toLowerCase(Locale.ROOT);
-        while (hex.length() < 6) hex = "0" + hex;
-        String base = roleLower + "-" + hex;
-        if (ext != null && !ext.isBlank()) {
-            return base + "." + ext.toLowerCase(Locale.ROOT);
-        }
-        return base;
-    }
-
-    private String resolveBasePath(StorageNode node) {
-        if (node.getBasePath() != null && !node.getBasePath().isBlank()) return node.getBasePath();
-        return "/";
-    }
-
-    /**
-     * 删除附件的物理文件。
-     * 根据 storageNode + relativePath 拼接绝对路径，尝试删除。
-     * 删除失败仅记录警告，不阻止数据库记录的删除。
+     * 在删除记录的事务中登记精确定位及内容身份；物理清理由统一服务延后执行。
      */
     private void deletePhysicalFile(AssetAttachment attachment) {
-        try {
-            StorageNode node = attachment.getStorageNode();
-            if (node == null || attachment.getRelativePath() == null) return;
-            String basePath = resolveBasePath(node);
-            java.nio.file.Path physicalFile = java.nio.file.Path.of(basePath, attachment.getRelativePath());
-            if (java.nio.file.Files.exists(physicalFile)) {
-                java.nio.file.Files.delete(physicalFile);
-                log.info("[Attachment] Deleted physical file: {}", physicalFile);
-            }
-        } catch (Exception e) {
-            log.warn("[Attachment] Failed to delete physical file for attachment {}: {}", attachment.getId(), e.getMessage());
-        }
+        resourceCleanup.queueAttachment(attachment);
     }
 }

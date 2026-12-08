@@ -19,7 +19,7 @@ const i18n = createI18n({
 export default i18n
 
 /** 切换语言 — 同时更新 localStorage、DictStore 和 axios Accept-Language */
-export async function setLocale(locale: string) {
+export async function setLocale(locale: 'zh' | 'en') {
   i18n.global.locale.value = locale
   localStorage.setItem('locale', locale)
   // 动态 import DictStore（避免循环依赖）

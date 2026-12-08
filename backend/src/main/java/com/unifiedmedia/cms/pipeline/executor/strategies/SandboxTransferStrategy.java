@@ -1,6 +1,6 @@
 package com.unifiedmedia.cms.pipeline.executor.strategies;
 
-import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageConnection;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +15,8 @@ import java.nio.file.Path;
  * <p>
  * 拦截条件：source 以 {@code /} 开头（Unix 绝对路径）或 Windows 盘符（如 {@code C:\}）。
  * <p>
- * 行为：将沙盒临时文件上传到目标存储节点，然后删除沙盒文件。
+ * 行为：将工作文件上传到目标存储节点；工作文件由 Task 资源服务在不再需要时释放。
+ * 不能在单次上传后删除：同一文件可能用于多个发布目标，失败/裁决恢复也可能依赖它。
  */
 @Slf4j
 @Component
@@ -35,53 +36,48 @@ public class SandboxTransferStrategy implements VfsTransferStrategy {
     }
 
     @Override
-    public VfsFile transfer(VfsSaveCommand cmd, StorageNode targetNode, String relativePath) {
+    public VfsFile transfer(VfsSaveCommand cmd, StorageConnection targetNode, String relativePath) {
         Path sandboxFile = Path.of(cmd.source());
 
         if (!Files.exists(sandboxFile)) {
-            throw new RuntimeException("沙盒文件不存在: " + cmd.source());
+            throw new RuntimeException("沙盒文件不存在: " + cmd.safeSourceDescription());
         }
 
         StorageAdapter adapter = adapterRegistry.getAdapter(targetNode.getProviderType());
 
         try {
             long fileSize = Files.size(sandboxFile);
+            String contentHash = com.unifiedmedia.cms.pipeline.core.DigestUtil.computeContentHash(sandboxFile);
+            if (contentHash == null) throw new IllegalStateException("派生产物内容身份不可验证");
 
             // 上传到目标节点
-            adapter.uploadFromSandbox(targetNode, sandboxFile, relativePath);
-
-            // 删除沙盒文件
-            try {
-                Files.deleteIfExists(sandboxFile);
-            } catch (Exception e) {
-                log.warn("[SandboxTransferStrategy] Failed to delete sandbox file: {}", sandboxFile, e);
-            }
+            String displayName=extractFileName(relativePath);
+            relativePath=adapter.publishFromSandbox(targetNode, sandboxFile, relativePath);
 
             String localPath = resolveLocalPath(targetNode, relativePath);
 
             log.info("[SandboxTransferStrategy] Sandbox file transferred: {} -> node {} / {}, size={}",
-                    cmd.source(), targetNode.getName(), relativePath, fileSize);
+                    cmd.safeSourceDescription(), targetNode.getName(), relativePath, fileSize);
 
             return VfsFile.builder()
                     .storageNodeId(targetNode.getId())
                     .providerType(targetNode.getProviderType())
-                    .remotePath(relativePath)
+                    .remotePath(com.unifiedmedia.cms.pipeline.storage.StoragePaths.resource(targetNode, relativePath))
                     .localPath(localPath)
-                    .fileName(extractFileName(relativePath))
+                    .fileName(displayName)
                     .mimeType(guessMimeType(cmd.originalFileName()))
                     .format(MediaFormat.fromExtension(cmd.originalFileName()))
                     .size(fileSize)
+                    .contentHash(contentHash)
                     .build();
 
         } catch (Exception e) {
-            throw new RuntimeException("沙盒文件搬运失败: " + cmd.source(), e);
+            throw new RuntimeException("沙盒文件搬运失败: " + cmd.safeSourceDescription(), e);
         }
     }
 
-    private String resolveLocalPath(StorageNode node, String relativePath) {
-        String basePath = node.getBasePath();
-        if (basePath == null || basePath.isBlank()) basePath = "/";
-        return basePath.endsWith("/") ? basePath + relativePath : basePath + "/" + relativePath;
+    private String resolveLocalPath(StorageConnection node, String path) {
+        return VfsFileUtils.resolveLocalPath(node, path);
     }
 
     private String extractFileName(String path) {

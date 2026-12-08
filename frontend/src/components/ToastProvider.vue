@@ -20,6 +20,10 @@ const { snackbars, removeSnackbar, confirmVisible, confirmTitle, confirmText, cl
     >
       {{ s.text }}
       <template #actions>
+        <!-- 可选路由入口（如任务中心）：点击即走并收起提示条 -->
+        <v-btn v-if="s.action" variant="text" size="small" :to="s.action.to" @click="removeSnackbar(s.id)">
+          {{ s.action.label }}
+        </v-btn>
         <v-btn variant="text" icon="mdi-close" size="small" @click="removeSnackbar(s.id)" />
       </template>
     </v-snackbar>

@@ -45,4 +45,26 @@ public interface ScraperSearchProvider extends ExtensionPoint {
      * reuse existing rendering components and the backend can apply via Synchronizers.
      */
     List<ScraperSearchResult> search(ScraperSearchRequest request);
+
+    /** Node that owns this source's global settings; null means no inherited credentials. */
+    default String getConfigurationNodeTypeId() { return null; }
+    default List<ScraperSearchResult> searchConfigured(ScraperSearchRequest request,PluginCallConfiguration configuration){return search(request,configuration.secret("cookie"));}
+    default void checkConfiguredConnectivity(PluginCallConfiguration configuration){checkConnectivity(configuration.secret("cookie"));}
+    /** Legacy providers remain optional; credential-only providers must opt in explicitly. */
+    default boolean requiresCookie() { return false; }
+    enum CookieStatus { NOT_CONFIGURED, VALID, INVALID, UNKNOWN }
+    /** Optional read-only login probe. Search success is never proof of a valid session. */
+    default CookieStatus checkCookie(byte[] cookie) { return CookieStatus.UNKNOWN; }
+    default CookieStatus checkConfiguredCookie(PluginCallConfiguration configuration) { return checkCookie(configuration.secret("cookie")); }
+
+    /** Explicit user-requested check; must bypass caches, validate structure and avoid detail scraping. */
+    default void checkConnectivity(byte[] cookie) {
+        throw new UnsupportedOperationException("该来源尚未提供连通检查");
+    }
+
+    /** Borrowed credential bytes, valid only for this call. Never retain or serialize them. */
+    default List<ScraperSearchResult> search(ScraperSearchRequest request, byte[] cookie) {
+        if (cookie != null) throw new IllegalStateException("该来源尚未支持认证搜索");
+        return search(request);
+    }
 }

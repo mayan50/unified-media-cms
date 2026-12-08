@@ -19,10 +19,19 @@
 
     <properties>
         <java.version>17</java.version>
-        <spring-ai.version>1.0.0-M4</spring-ai.version>
+        <httpcore5.version>5.4.3</httpcore5.version>
+        <!-- Spring Boot 3.3.6 manages Flyway 10.10, which predates PostgreSQL 18. -->
+        <flyway.version>11.20.2</flyway.version>
     </properties>
 
     <dependencies>
+        <!-- Pin validated DNS addresses without changing TLS hostname verification. -->
+        <dependency><groupId>org.apache.httpcomponents.client5</groupId><artifactId>httpclient5</artifactId><version>5.6.4</version></dependency>
+        <!-- Redis 仅作为可选缓存依赖；连接由本项目懒初始化，不引入启动必需条件。 -->
+        <dependency>
+            <groupId>io.lettuce</groupId>
+            <artifactId>lettuce-core</artifactId>
+        </dependency>
         <!-- Internal modules -->
         <dependency>
             <groupId>com.unifiedmedia.cms</groupId>
@@ -31,6 +40,8 @@
         </dependency>
 
         <!-- Spring Boot Starters -->
+        <dependency><groupId>com.unifiedmedia.cms</groupId><artifactId>epub-document</artifactId><version>1.0.0</version></dependency>
+        <dependency><groupId>com.unifiedmedia.cms</groupId><artifactId>pdf-document</artifactId><version>1.0.0</version></dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
@@ -50,18 +61,16 @@
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
         </dependency>
-
-        <!-- Spring AI - Ollama -->
         <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-ollama-spring-boot-starter</artifactId>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+            <scope>runtime</scope>
         </dependency>
 
-        <!-- Spring AI - OpenAI -->
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-openai-spring-boot-starter</artifactId>
-        </dependency>
 
         <!-- Jsoup for HTML parsing (Douban scraper + EPUB OPF) -->
         <dependency>
@@ -75,6 +84,13 @@
             <groupId>org.apache.tika</groupId>
             <artifactId>tika-core</artifactId>
             <version>2.9.2</version>
+        </dependency>
+
+        <!-- Internet evidence comparison only; original source text and work identity are preserved. -->
+        <dependency>
+            <groupId>com.ibm.icu</groupId>
+            <artifactId>icu4j</artifactId>
+            <version>79.1</version>
         </dependency>
 
         <!-- Lombok -->
@@ -96,10 +112,26 @@
             <artifactId>jackson-dataformat-yaml</artifactId>
         </dependency>
 
+        <!-- DevTools：支持直接从 backend/target/classes 增量编译后自动重载，无需打包 JAR -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-devtools</artifactId>
+            <scope>runtime</scope>
+            <optional>true</optional>
+        </dependency>
+
         <!-- Test -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 续跑凭据一级缓存交错回归：真实 Hibernate + 真实 Spring Data Task 仓库的
+             纯内存探针（H2 PostgreSQL 兼容模式），无持久数据库副作用。 -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <version>2.3.232</version>
             <scope>test</scope>
         </dependency>
 
@@ -138,17 +170,6 @@
         </dependency>
     </dependencies>
 
-    <dependencyManagement>
-        <dependencies>
-            <dependency>
-                <groupId>org.springframework.ai</groupId>
-                <artifactId>spring-ai-bom</artifactId>
-                <version>${spring-ai.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-        </dependencies>
-    </dependencyManagement>
 
     <build>
         <plugins>

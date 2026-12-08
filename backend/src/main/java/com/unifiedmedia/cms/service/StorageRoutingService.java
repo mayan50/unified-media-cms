@@ -6,25 +6,21 @@ import com.unifiedmedia.cms.entity.TrashFile;
 import com.unifiedmedia.cms.exception.InsufficientStorageException;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
 import com.unifiedmedia.cms.pipeline.core.StorageMetrics;
+import com.unifiedmedia.cms.pipeline.executor.PublicationStageException;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.repository.StorageRoutingRepository;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
 import com.unifiedmedia.cms.repository.TrashFileRepository;
-import io.pebbletemplates.pebble.PebbleEngine;
-import io.pebbletemplates.pebble.template.PebbleTemplate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.io.StringWriter;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 存储路由解析器 — 含容量探针与溢出降级。
+ * 本次目标以内的相对路径规则，以及既有自动发布的容量路由。
+ * snapshotRules/selectTemplate 用于新整理；以下 resolve 链仅供既有自动发布调用。
  *
  * 核心逻辑：
  * 1. 根据 media_category + attachment_role 匹配 storage_routings 表
@@ -39,10 +35,63 @@ import java.util.concurrent.atomic.AtomicLong;
 public class StorageRoutingService {
 
     private final StorageRoutingRepository routingRepository;
+    private final com.unifiedmedia.cms.repository.MediaLibraryDirectoryRepository libraryDirectories;
     private final StorageNodeRepository storageNodeRepository;
     private final TrashFileRepository trashFileRepository;
+    private final com.unifiedmedia.cms.content.TrashReclamation reclamation;
     private final StorageAdapterRegistry adapterRegistry;
-    private final PebbleEngine pebbleEngine;
+    private final OutputPathRenderer outputPaths;
+    private final com.unifiedmedia.cms.content.ManagedResourceCleanup resourceCleanup;
+
+    public static final String DEFAULT_PATH = "{{asset.title}}/{{material.fileName}}";
+
+    public List<com.unifiedmedia.cms.library.model.StoragePathRule> snapshotRules(UUID libraryId) {
+        return getRoutings().stream().filter(r -> r.getLibraryId() == null || r.getLibraryId().equals(libraryId))
+                .filter(r -> "ALL".equals(r.getAttachmentRole()))
+                .map(r -> new com.unifiedmedia.cms.library.model.StoragePathRule(r.getId(), r.getLibraryId(),
+                        r.getMediaCategory(), r.getPriority(), r.getPathTemplate())).toList();
+    }
+
+    /** Scope first, then priority, then exact type; stable ID resolves an otherwise equal tie. */
+    public static String selectTemplate(List<com.unifiedmedia.cms.library.model.StoragePathRule> rules,
+                                        UUID libraryId, String type) {
+        return rules.stream().filter(r -> r.libraryId() == null || r.libraryId().equals(libraryId))
+                .filter(r -> "ALL".equals(r.mediaCategory()) || type.equals(r.mediaCategory()))
+                .sorted(Comparator.<com.unifiedmedia.cms.library.model.StoragePathRule>comparingInt(r -> r.libraryId() == null ? 0 : 1).reversed()
+                        .thenComparing(Comparator.comparingInt(com.unifiedmedia.cms.library.model.StoragePathRule::priority).reversed())
+                        .thenComparing(r -> "ALL".equals(r.mediaCategory()) ? 1 : 0)
+                        .thenComparing(r -> r.id().toString()))
+                .map(com.unifiedmedia.cms.library.model.StoragePathRule::template).findFirst().orElse(DEFAULT_PATH);
+    }
+
+    public String templateForTarget(UUID nodeId, String root, String type) {
+        // The most specific registered output root identifies its library. Temporary
+        // destinations deliberately use global rules and never auto-create a library.
+        StorageNode node=storageNodeRepository.findById(nodeId)
+                .orElseThrow(() -> new IllegalArgumentException("所选输出存储不存在"));
+        String normalized=com.unifiedmedia.cms.pipeline.storage.StoragePaths.directory(node,root);
+        if ("LOCAL".equalsIgnoreCase(node.getProviderType())) {
+            java.nio.file.Path requested=java.nio.file.Path.of(normalized).toAbsolutePath().normalize();
+            java.nio.file.Path existing=requested;
+            while (!java.nio.file.Files.exists(existing) && existing.getParent()!=null) existing=existing.getParent();
+            try { normalized=existing.toRealPath().resolve(existing.relativize(requested)).normalize().toString(); }
+            catch (java.io.IOException failure) { throw new IllegalArgumentException("无法确认本地输出目录的位置",failure); }
+        }
+        final String effectiveRoot=normalized;
+        var matches = libraryDirectories.findByStorageNodeId(nodeId).stream()
+                .filter(d -> !"SOURCE".equals(d.getRole()))
+                .filter(d -> effectiveRoot.equals(d.getRootPath()) || effectiveRoot.startsWith(d.getRootPath().replaceAll("/+$", "") + "/"))
+                .sorted(Comparator.comparingInt((com.unifiedmedia.cms.entity.MediaLibraryDirectory d) -> d.getRootPath().length()).reversed()).toList();
+        UUID libraryId = matches.isEmpty() ? null : matches.get(0).getLibraryId();
+        if (matches.size() > 1 && matches.get(0).getRootPath().length() == matches.get(1).getRootPath().length()
+                && !matches.get(0).getLibraryId().equals(matches.get(1).getLibraryId()))
+            throw new IllegalArgumentException("输出目录属于多个库，请先明确库目录归属");
+        return selectTemplate(snapshotRules(libraryId), libraryId, type);
+    }
+
+    public String renderRelative(String template, Map<String,Object> variables) {
+        return outputPaths.render(template, variables);
+    }
 
     /** 路由规则缓存：volatile 引用 + 不可变列表，保证并发读安全 */
     private volatile List<StorageRouting> cachedRoutings = List.of();
@@ -66,7 +115,7 @@ public class StorageRoutingService {
         int bestScore = -1;
 
         for (StorageRouting routing : routings) {
-            if (routing.matches(mediaCategory, attachmentRole)) {
+            if (routing.getLibraryId() == null && routing.getPrimaryNode() != null && routing.matches(mediaCategory, attachmentRole)) {
                 int score = routing.calculateScore(mediaCategory, attachmentRole);
                 if (score > bestScore) {
                     bestScore = score;
@@ -80,6 +129,8 @@ public class StorageRoutingService {
                     "No storage routing found for category=" + mediaCategory + ", role=" + attachmentRole);
         }
 
+        if (Boolean.TRUE.equals(bestMatch.getPrimaryNode().getIsReadonly()) || Boolean.TRUE.equals(bestMatch.getPrimaryNode().getIsMaintaining()))
+            throw new IllegalStateException("所选输出存储只读或正在维护");
         String relativePath = renderTemplate(bestMatch.getPathTemplate(), contextVars);
 
         if (relativePath.contains("..")) {
@@ -91,7 +142,12 @@ public class StorageRoutingService {
                 mediaCategory, attachmentRole,
                 bestMatch.getPrimaryNode().getName(), relativePath, bestScore);
 
-        return new RoutingResult(bestMatch.getPrimaryNode(), relativePath);
+        String directory = bestMatch.getOutputDirectory();
+        if (directory == null || directory.isBlank()) {
+            throw new IllegalStateException("存储规则未配置输出目录，请选择实际位置");
+        }
+        String target = com.unifiedmedia.cms.pipeline.storage.StoragePaths.join(bestMatch.getPrimaryNode(), directory, relativePath);
+        return new RoutingResult(bestMatch.getPrimaryNode(), target, directory);
     }
 
     /**
@@ -117,10 +173,10 @@ public class StorageRoutingService {
         StorageNode targetNode = primary.storageNode();
 
         // 2. 容量探针
-        StorageMetrics metrics = probeMetrics(targetNode);
+        StorageMetrics metrics = probeMetrics(targetNode, primary.outputDirectory());
         long threshold = targetNode.getAutoSwitchThreshold() != null ? targetNode.getAutoSwitchThreshold() : 0L;
 
-        if (metrics.availableCapacity() > threshold) {
+        if (metrics.availableCapacity() < 0 || metrics.availableCapacity() > Math.max(threshold, fileSize)) {
             log.debug("[StorageRouting] Capacity OK: node={}, available={}, threshold={}",
                     targetNode.getName(), metrics.availableCapacity(), threshold);
             return primary;
@@ -131,8 +187,8 @@ public class StorageRoutingService {
 
         // 3. 紧急 GC
         if (tryEmergencyGc(targetNode, threshold - metrics.availableCapacity())) {
-            metrics = probeMetrics(targetNode);
-            if (metrics.availableCapacity() > threshold) {
+            metrics = probeMetrics(targetNode, primary.outputDirectory());
+            if (metrics.availableCapacity() > Math.max(threshold, fileSize)) {
                 log.info("[StorageRouting] Emergency GC freed enough space: node={}, available={}",
                         targetNode.getName(), metrics.availableCapacity());
                 return primary;
@@ -140,16 +196,39 @@ public class StorageRoutingService {
         }
 
         // 4. 溢出降级：遍历其他可写入节点
-        StorageNode fallback = findFallbackNode(targetNode.getId(), threshold);
+        RoutingResult fallback = findFallbackRouting(targetNode.getId(), mediaCategory, attachmentRole, contextVars, fileSize);
         if (fallback != null) {
             log.info("[StorageRouting] Overflow to fallback node: {} → {}",
-                    targetNode.getName(), fallback.getName());
-            return new RoutingResult(fallback, primary.relativePath());
+                    targetNode.getName(), fallback.storageNode().getName());
+            return fallback;
         }
 
         // 5. 熔断
         log.error("[StorageRouting] [FATAL] 所有存储节点容量均已触达安全红线，写操作已被拦截");
         throw new InsufficientStorageException(targetNode.getId(), fileSize, metrics.availableCapacity());
+    }
+
+    /**
+     * 用户显式选择输出节点时使用。
+     * 目标相对路径仍由 PublicationPlanner 决定；显式选择不做静默 fallback。
+     */
+    public RoutingResult resolvePreferredNode(UUID nodeId, String directory, long fileSize) {
+        StorageNode node = storageNodeRepository.findById(nodeId)
+                .orElseThrow(() -> new IllegalArgumentException("所选输出存储不存在"));
+        if (Boolean.TRUE.equals(node.getIsReadonly())) {
+            throw new IllegalStateException("所选输出存储为只读");
+        }
+        if (Boolean.TRUE.equals(node.getIsMaintaining())) {
+            throw new IllegalStateException("所选输出存储正在维护");
+        }
+
+        directory = com.unifiedmedia.cms.pipeline.storage.StoragePaths.directory(node, directory);
+        StorageMetrics metrics = probeMetrics(node, directory);
+        long threshold = node.getAutoSwitchThreshold() != null ? node.getAutoSwitchThreshold() : 0L;
+        if (metrics.availableCapacity() >= 0 && metrics.availableCapacity() <= Math.max(threshold, fileSize)) {
+            throw new InsufficientStorageException(node.getId(), fileSize, metrics.availableCapacity());
+        }
+        return new RoutingResult(node, null, directory);
     }
 
     // ═══════════════════════════════════════
@@ -161,14 +240,14 @@ public class StorageRoutingService {
      * <p>
      * 探测失败时直接抛出异常，不返回零值降级——让用户知道存储有问题。
      */
-    private StorageMetrics probeMetrics(StorageNode node) {
+    private StorageMetrics probeMetrics(StorageNode node, String directory) {
         try {
             StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
-            return adapter.getStorageMetrics(node);
-        } catch (Exception e) {
-            log.error("[StorageRouting] Failed to probe metrics for node {}: {}", node.getName(), e.getMessage());
-            throw new RuntimeException(
-                    "存储节点 '" + node.getName() + "' 连接失败，请检查配置和连通性: " + e.getMessage(), e);
+            return adapter.getStorageMetrics(node, directory);
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            throw cancelled;
+        } catch (RuntimeException failure) {
+            throw PublicationStageException.of(PublicationStageException.Stage.CHECK_CAPACITY, failure);
         }
     }
 
@@ -204,13 +283,7 @@ public class StorageRoutingService {
             }
 
             try {
-                Path filePath = Path.of(trash.getFilePath());
-                if (Files.exists(filePath)) {
-                    Files.delete(filePath);
-                    freedBytes += trash.getFileSize() != null ? trash.getFileSize() : 0;
-                    log.debug("[StorageRouting] Deleted trash file: {}", trash.getFilePath());
-                }
-                trashFileRepository.markDeleted(trash.getId());
+                if (reclamation.reclaim(trash.getId())) freedBytes += trash.getFileSize()!=null ? trash.getFileSize() : 0;
             } catch (Exception e) {
                 log.warn("[StorageRouting] Failed to delete trash file: {}", trash.getFilePath(), e);
                 // 继续删下一个，不因单个文件失败中断
@@ -226,28 +299,30 @@ public class StorageRoutingService {
      * 寻找备用着陆节点：遍历其他可写入且非维护中的节点，选剩余容量最大的。
      *
      * @param excludeNodeId 排除的节点（通常是当前目标节点）
-     * @param minThreshold 最低可用容量阈值
+     * 只有明确配置了匹配规则与输出目录的连接才可作为备用，不猜测位置。
      * @return 备用节点，或 null
      */
-    private StorageNode findFallbackNode(UUID excludeNodeId, long minThreshold) {
-        List<StorageNode> writableNodes = storageNodeRepository.findByIsReadonlyFalse();
-
-        StorageNode bestNode = null;
+    private RoutingResult findFallbackRouting(UUID excluded, String category, String role,
+            Map<String, Object> vars, long size) {
+        // A connection alone has no output directory. Only an explicit matching rule is eligible.
+        RoutingResult best = null;
         long bestAvailable = -1;
-
-        for (StorageNode node : writableNodes) {
-            if (node.getId().equals(excludeNodeId)) continue;
-            // 跳过维护中的节点
-            if (Boolean.TRUE.equals(node.getIsMaintaining())) continue;
-
-            StorageMetrics metrics = probeMetrics(node);
-            if (metrics.availableCapacity() > minThreshold && metrics.availableCapacity() > bestAvailable) {
-                bestNode = node;
-                bestAvailable = metrics.availableCapacity();
+        for (StorageRouting routing : getRoutings()) {
+            StorageNode node = routing.getPrimaryNode();
+            if (routing.getLibraryId() != null || node == null || !routing.matches(category, role) || node.getId().equals(excluded)
+                    || Boolean.TRUE.equals(node.getIsReadonly()) || Boolean.TRUE.equals(node.getIsMaintaining())
+                    || routing.getOutputDirectory() == null || routing.getOutputDirectory().isBlank()) continue;
+            String directory = com.unifiedmedia.cms.pipeline.storage.StoragePaths.directory(node, routing.getOutputDirectory());
+            long available = probeMetrics(node, directory).availableCapacity();
+            if (available < 0) available = Long.MAX_VALUE;
+            long threshold = node.getAutoSwitchThreshold() == null ? 0 : node.getAutoSwitchThreshold();
+            if (available > Math.max(threshold, size) && available > bestAvailable) {
+                best = new RoutingResult(node, com.unifiedmedia.cms.pipeline.storage.StoragePaths.join(
+                        node, directory, renderTemplate(routing.getPathTemplate(), vars)), directory);
+                bestAvailable = available;
             }
         }
-
-        return bestNode;
+        return best;
     }
 
     // ═══════════════════════════════════════
@@ -255,15 +330,7 @@ public class StorageRoutingService {
     // ═══════════════════════════════════════
 
     private String renderTemplate(String template, Map<String, Object> contextVars) {
-        try {
-            PebbleTemplate compiled = pebbleEngine.getLiteralTemplate(template);
-            StringWriter writer = new StringWriter();
-            compiled.evaluate(writer, contextVars);
-            return writer.toString();
-        } catch (Exception e) {
-            log.error("[StorageRouting] Failed to render template: {}", template, e);
-            throw new RuntimeException("Template rendering failed: " + template, e);
-        }
+        return outputPaths.render(template, contextVars);
     }
 
     private List<StorageRouting> getRoutings() {
@@ -292,5 +359,7 @@ public class StorageRoutingService {
     /**
      * 路由解析结果。
      */
-    public record RoutingResult(StorageNode storageNode, String relativePath) {}
+    public record RoutingResult(StorageNode storageNode, String relativePath, String outputDirectory) {
+        public RoutingResult(StorageNode node, String path) { this(node, path, null); }
+    }
 }

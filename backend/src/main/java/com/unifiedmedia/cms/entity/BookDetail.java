@@ -66,54 +66,54 @@ public class BookDetail extends BaseTimedEntity implements MediaDetail {
     // ==================== Smart Setters ====================
 
     public void updateSubtitle(String v) {
-        if (v != null && !lockedFields.contains("subtitle")) this.subtitle = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("subtitle"))) this.subtitle = v;
     }
 
     public void updatePublisher(String v) {
-        if (v != null && !lockedFields.contains("publisher")) this.publisher = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("publisher"))) this.publisher = v;
     }
 
     public void updateLanguage(String v) {
-        if (v != null && !lockedFields.contains("language")) this.language = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("language"))) this.language = v;
     }
 
     public void updateCompletionStatus(String v) {
-        if (v != null && !lockedFields.contains("completionStatus")) this.completionStatus = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("completionStatus"))) this.completionStatus = v;
     }
 
     public void updateSeriesName(String v) {
-        if (v != null && !lockedFields.contains("seriesName")) this.seriesName = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("seriesName"))) this.seriesName = v;
     }
 
     public void updatePages(Integer v) {
-        if (v != null && !lockedFields.contains("pages")) this.pages = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("pages"))) this.pages = v;
     }
 
     public void updateWordCount(Long v) {
-        if (v != null && !lockedFields.contains("wordCount")) this.wordCount = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("wordCount"))) this.wordCount = v;
     }
 
     public void updateChapterCount(Integer v) {
-        if (v != null && !lockedFields.contains("chapterCount")) this.chapterCount = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("chapterCount"))) this.chapterCount = v;
     }
 
     public void updateSeriesNumber(BigDecimal v) {
-        if (v != null && !lockedFields.contains("seriesNumber")) this.seriesNumber = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("seriesNumber"))) this.seriesNumber = v;
     }
 
     public void updateTotalBooks(Integer v) {
-        if (v != null && !lockedFields.contains("totalBooks")) this.totalBooks = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("totalBooks"))) this.totalBooks = v;
     }
 
     public void updateRating(BigDecimal v) {
-        if (v != null && !lockedFields.contains("rating")) this.rating = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("rating"))) this.rating = v;
     }
 
     public void updatePublishedDate(LocalDate v) {
-        if (v != null && !lockedFields.contains("publishedDate")) this.publishedDate = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("publishedDate"))) this.publishedDate = v;
     }
 
     public boolean isFieldLocked(String fieldName) {
-        return lockedFields.contains(fieldName);
+        return lockedFields != null && lockedFields.contains(fieldName);
     }
 }

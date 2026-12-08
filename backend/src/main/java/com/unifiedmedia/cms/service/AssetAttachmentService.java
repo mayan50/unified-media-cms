@@ -17,7 +17,8 @@ import java.util.UUID;
 /**
  * 附件同步服务 — 封面等角色附件变更后统一刷新 Asset 对应字段。
  * <p>
- * 核心原则：附件表是唯一真相源，Asset.coverUrl 只是便捷缓存。
+ * 图书的明确封面选择由 BookWorkMetadata 保存，Asset.coverUrl 只是便捷缓存。
+ * 无图书资料的旧资产仍使用附件主图标记。
  * 任何场景（刮削落盘、手动上传、setPrimary、删除）触发附件变更后，
  * 都应调用本服务同步 Asset 上的冗余字段。
  */
@@ -28,13 +29,15 @@ public class AssetAttachmentService {
 
     private final AssetRepository assetRepository;
     private final AssetAttachmentRepository attachmentRepository;
+    private final com.unifiedmedia.cms.repository.BookWorkMetadataRepository workMetadata;
 
     /**
-     * 封面同步 — 刷新 Asset.coverUrl 为附件表中最优先的 COVER 附件的 VFS URI。
+     * 封面同步 — 图书读取明确选定的封面；旧资产读取附件主图的 VFS URI。
      * <p>
      * 规则：
      * <ol>
-     *   <li>查找该 asset 的 role=COVER 的所有附件</li>
+     *   <li>已有图书资料时，只投影其封面选择，清空也保持清空</li>
+     *   <li>其他资产查找 role=COVER 的所有附件</li>
      *   <li>优先取 isPrimary=true 的附件</li>
      *   <li>如果没有 primary，取第一个附件</li>
      *   <li>如果没有任何 COVER 附件 → coverUrl 设为 null</li>
@@ -46,13 +49,22 @@ public class AssetAttachmentService {
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void syncCoverUrl(UUID assetId) {
-        Asset asset = assetRepository.findById(assetId).orElse(null);
+        Asset asset = assetRepository.lockContentOwner(assetId).orElse(null);
         if (asset == null) {
             log.warn("[AssetAttachmentService] Asset not found: {}, skip sync", assetId);
             return;
         }
 
         List<AssetAttachment> covers = attachmentRepository.findByAssetIdAndAttachmentRole(assetId, "COVER");
+        var metadata=workMetadata.findById(assetId).orElse(null);
+        if(metadata!=null) {
+            // Work selection remains authoritative even after the last body is moved away.
+            // A deliberately cleared cover must not be restored from legacy primary flags.
+            asset.setCoverUrl(metadata.getCoverAttachmentId()==null?null:attachmentRepository.findById(metadata.getCoverAttachmentId())
+                    .filter(a->assetId.equals(a.getAsset().getId())&&"COVER".equals(a.getAttachmentRole()))
+                    .orElseThrow(()->new IllegalStateException("图书封面归属无效")).getVfsUri());
+            assetRepository.save(asset);return;
+        }
 
         // 自动修复 primary — 保证同角色下有且仅有一个 primary
         AssetAttachment currentPrimary = null;
@@ -92,7 +104,6 @@ public class AssetAttachmentService {
                 .orElse(covers.isEmpty() ? null : covers.get(0));
 
         String newCoverUrl = primaryCover != null ? primaryCover.getVfsUri() : null;
-
         // 只有值变化时才更新，避免无意义的写库
         if (newCoverUrl == null && asset.getCoverUrl() == null) return;
         if (newCoverUrl != null && newCoverUrl.equals(asset.getCoverUrl())) return;
@@ -113,6 +124,12 @@ public class AssetAttachmentService {
      */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public void syncRoleField(UUID assetId, String role) {
+        syncRoleFieldInTransaction(assetId, role);
+    }
+
+    /** Publication uses its existing transaction; after-commit callers keep the new-tx API above. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void syncRoleFieldInTransaction(UUID assetId, String role) {
         if (role == null) return;
 
         switch (role) {

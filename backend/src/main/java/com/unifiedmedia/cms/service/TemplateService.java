@@ -1,13 +1,16 @@
 package com.unifiedmedia.cms.service;
 
-import com.unifiedmedia.cms.dto.TemplateRequest;
+import com.unifiedmedia.cms.dto.TemplateResponse;
 import com.unifiedmedia.cms.entity.Template;
 import com.unifiedmedia.cms.repository.TemplateRepository;
+import com.unifiedmedia.cms.security.SensitiveConfigSanitizer;
+import com.unifiedmedia.cms.pipeline.graph.GraphCodecs;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,100 +22,59 @@ import java.util.UUID;
 public class TemplateService {
 
     private final TemplateRepository templateRepository;
+    private final SensitiveConfigSanitizer sanitizer;
 
     @Transactional(readOnly = true)
-    public List<Template> listTemplates() {
-        return templateRepository.findAll();
+    public List<TemplateResponse> listTemplates() {
+        return templateRepository.findAll().stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
-    public Optional<Template> getTemplate(UUID id) {
-        return templateRepository.findById(id);
-    }
-
-    /**
-     * 校验 graphPayload 的 DAG 完整性：
-     * 1. 至少有 1 个节点
-     * 2. 至少有 1 条边（连线）
-     * 3. 所有边的 source/target 都指向存在的节点
-     */
-    @SuppressWarnings("unchecked")
-    private void validateGraphPayload(Map<String, Object> graphPayload) {
-        if (graphPayload == null || graphPayload.isEmpty()) {
-            throw new IllegalArgumentException("模板不能为空，至少需要添加一个节点");
-        }
-
-        Object nodesObj = graphPayload.get("nodes");
-        Object edgesObj = graphPayload.get("edges");
-
-        if (!(nodesObj instanceof List)) {
-            throw new IllegalArgumentException("模板节点格式错误：nodes 应为数组");
-        }
-        List<Map<String, Object>> nodes = (List<Map<String, Object>>) nodesObj;
-        if (nodes.isEmpty()) {
-            throw new IllegalArgumentException("模板至少需要添加一个节点");
-        }
-
-        if (!(edgesObj instanceof List)) {
-            throw new IllegalArgumentException("模板连线格式错误：edges 应为数组");
-        }
-        List<Map<String, Object>> edges = (List<Map<String, Object>>) edgesObj;
-        if (edges.isEmpty()) {
-            throw new IllegalArgumentException("模板节点之间必须有连线，请将节点连接起来后再保存");
-        }
-
-        // 收集所有节点 ID
-        java.util.Set<String> nodeIds = new java.util.HashSet<>();
-        for (Map<String, Object> node : nodes) {
-            Object id = node.get("id");
-            if (id != null) nodeIds.add(id.toString());
-        }
-
-        // 校验边的 source/target 都指向存在的节点
-        for (int i = 0; i < edges.size(); i++) {
-            Map<String, Object> edge = edges.get(i);
-            Object source = edge.get("source");
-            Object target = edge.get("target");
-            if (source == null || target == null) {
-                throw new IllegalArgumentException("第 " + (i + 1) + " 条连线缺少 source 或 target");
-            }
-            if (!nodeIds.contains(source.toString())) {
-                throw new IllegalArgumentException("第 " + (i + 1) + " 条连线的 source 节点不存在: " + source);
-            }
-            if (!nodeIds.contains(target.toString())) {
-                throw new IllegalArgumentException("第 " + (i + 1) + " 条连线的 target 节点不存在: " + target);
-            }
-        }
-
-        log.info("[TemplateService] Graph validation passed: {} nodes, {} edges", nodes.size(), edges.size());
-    }
-
-    @Transactional
-    public Template createTemplate(TemplateRequest request) {
-        validateGraphPayload(request.getGraphPayload());
-        Template template = Template.builder()
-                .name(request.getName())
-                .description(request.getDescription())
-                .graphPayload(request.getGraphPayload())
-                .isDefault(request.getIsDefault() != null ? request.getIsDefault() : false)
-                .build();
-        return templateRepository.save(template);
-    }
-
-    @Transactional
-    public Template updateTemplate(UUID id, TemplateRequest request) {
-        validateGraphPayload(request.getGraphPayload());
-        Template template = templateRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Template not found: " + id));
-        template.setName(request.getName());
-        template.setDescription(request.getDescription());
-        template.setGraphPayload(request.getGraphPayload());
-        if (request.getIsDefault() != null) template.setIsDefault(request.getIsDefault());
-        return templateRepository.save(template);
+    public Optional<TemplateResponse> getTemplate(UUID id) {
+        return templateRepository.findById(id).map(this::toResponse);
     }
 
     @Transactional
     public void deleteTemplate(UUID id) {
         templateRepository.deleteById(id);
+    }
+
+    private TemplateResponse toResponse(Template template) {
+        // 服务端脱敏：Graph V2 → sanitized Graph V2 → raw Map DTO（唯一 Codec 边界）
+        var graph = GraphCodecs.parseMap(template.getGraphDefinition());
+        var sanitized = sanitizer.sanitizeGraph(graph);
+        return TemplateResponse.from(template, GraphCodecs.toMap(sanitized),
+                sanitizeEditorLayout(template.getEditorLayout(), graph));
+    }
+
+    // ================================================================
+    // GRAPH-01B.1：编辑器布局（templates.editor_layout）
+    //   只接受 节点ID → {x: 有限数字, y: 有限数字}；上限 256 项；key 长度限制。
+    //   不接受任何其他键/嵌套结构（配置与密钥绝不在此通道持久化）。
+    //   非法坐标整体丢弃；已删除节点的坐标单独过滤，绝不持久化孤儿坐标。
+    // ================================================================
+    private Map<String, Object> sanitizeEditorLayout(Map<String, Object> raw,
+            com.unifiedmedia.cms.pipeline.graph.GraphDefinitionV2 graph) {
+        if (raw == null || raw.isEmpty()) return null;
+        if (raw.size() > 256) return null;
+        var nodeIds = graph.nodes().stream().map(com.unifiedmedia.cms.pipeline.graph.GraphNodeV2::id)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<String, Object> clean = new LinkedHashMap<>();
+        for (var e : raw.entrySet()) {
+            String nodeId = e.getKey();
+            if (nodeId == null || nodeId.isBlank() || nodeId.length() > 128) return null;
+            if (!nodeIds.contains(nodeId)) continue;
+            if (!(e.getValue() instanceof Map<?, ?> pos)) return null;
+            Object x = pos.get("x");
+            Object y = pos.get("y");
+            if (!(x instanceof Number xn) || !(y instanceof Number yn)) return null;
+            if (!Double.isFinite(xn.doubleValue()) || !Double.isFinite(yn.doubleValue())) return null;
+            if (Math.abs(xn.doubleValue()) > 1_000_000 || Math.abs(yn.doubleValue()) > 1_000_000) return null;
+            Map<String, Object> p = new LinkedHashMap<>();
+            p.put("x", xn.doubleValue());
+            p.put("y", yn.doubleValue());
+            clean.put(nodeId, p);
+        }
+        return clean.isEmpty() ? null : clean;
     }
 }

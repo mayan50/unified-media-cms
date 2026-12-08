@@ -25,4 +25,7 @@ public class Language extends BaseEntity {
 
     @Column(name = "short_name", length = 20)
     private String shortName;  // 中文 / English
+
+    @Column(name = "sort_order")
+    private Integer sortOrder;
 }

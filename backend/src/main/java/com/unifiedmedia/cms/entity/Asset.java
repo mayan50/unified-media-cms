@@ -19,9 +19,26 @@ import java.util.*;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Asset extends BaseTimedEntity {
+    /** Manual system-owned reading flag; never an inferred reader progress or source metadata field. */
+    @Column(name="reading_status",nullable=false,length=16)
+    @Builder.Default
+    private String readingStatus="none";
+
+    @Column(name = "selected_content_version_id")
+    private UUID selectedContentVersionId;
+
+    @Column(name = "content_selection_manual", nullable = false)
+    @Builder.Default
+    private boolean contentSelectionManual = false;
 
     @Column(nullable = false, length = 500)
     private String title;
+
+    /** Exact provenance of a newly created filename placeholder, not inferred from its text. */
+    @Column(name = "title_provisional", nullable = false)
+    @Builder.Default
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean titleProvisional = false;
 
     @Column(name = "media_type", nullable = false, length = 50)
     private String mediaType;
@@ -30,8 +47,11 @@ public class Asset extends BaseTimedEntity {
     private Integer publishYear;
 
     @JsonSerialize(using = VfsUriSerializer.class)
-    @Column(name = "cover_url", length = 2000)
+    @Column(name = "cover_url", columnDefinition = "text")
     private String coverUrl;
+
+    @Transient
+    private java.util.List<String> aliases;
 
     @Column(name = "original_title", length = 255)
     private String originalTitle;  // 原生外文名/英文名
@@ -63,30 +83,38 @@ public class Asset extends BaseTimedEntity {
     @Builder.Default
     private Set<String> lockedFields = new HashSet<>();
 
+    /** PLUGIN-03C 四.2：全本自动化锁 —— 开启后所有自动元数据更新（含自动封面替换）被阻止；人工不受限。 */
+    @Column(name = "automation_locked", nullable = false)
+    @Builder.Default
+    private Boolean automationLocked = false;
+
     // ==================== Smart Setters (field-lock aware) ====================
 
     public void updateTitle(String v) {
-        if (v != null && !lockedFields.contains("title")) this.title = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("title"))) {
+            this.title = v;
+            this.titleProvisional = false;
+        }
     }
 
     public void updateSummary(String v) {
-        if (v != null && !lockedFields.contains("summary")) this.summary = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("summary"))) this.summary = v;
     }
 
     public void updateCoverUrl(String v) {
-        if (v != null && !lockedFields.contains("coverUrl")) this.coverUrl = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("coverUrl"))) this.coverUrl = v;
     }
 
     /** 一句话标语/经典名句（晋江组件用"一句话简介"填充此字段） */
     public void updateTagline(String v) {
-        if (v != null && !lockedFields.contains("tagline")) this.tagline = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("tagline"))) this.tagline = v;
     }
 
     public void updatePublishYear(Integer v) {
-        if (v != null && !lockedFields.contains("publishYear")) this.publishYear = v;
+        if (v != null && (lockedFields == null || !lockedFields.contains("publishYear"))) this.publishYear = v;
     }
 
     public boolean isFieldLocked(String fieldName) {
-        return lockedFields.contains(fieldName);
+        return lockedFields != null && lockedFields.contains(fieldName);
     }
 }

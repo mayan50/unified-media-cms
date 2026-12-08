@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -13,8 +13,11 @@ const emit = defineEmits<{
 }>()
 
 const dialog = defineModel<boolean>({ default: false })
-const deleteAssetOpt = ref(true)
+const deleteAssetOpt = ref(false)
 const deleteSourceOpt = ref(false)
+watch(dialog, opened => {
+  if (opened) { deleteAssetOpt.value = false; deleteSourceOpt.value = false }
+})
 
 function doDelete() {
   emit('confirm', deleteAssetOpt.value, deleteSourceOpt.value)

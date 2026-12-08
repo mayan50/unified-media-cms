@@ -9,5 +9,5 @@ import java.util.UUID;
 
 public interface LanguageRepository extends JpaRepository<Language, UUID> {
     Optional<Language> findByCode(String code);
-    List<Language> findAllByOrderByCodeAsc();
+    List<Language> findAllByOrderBySortOrderAscCodeAsc();
 }

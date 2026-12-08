@@ -1,23 +1,39 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   getOpsJobs, getStorageNodeStats, createStorageMigrationJob,
   pauseOpsJob, resumeOpsJob, cancelOpsJob, retryOpsTask, getStorageNodes
 } from '../../api/endpoints'
 import { useToast } from '../../composables/useToast'
+import api from '../../api'
 import type { StorageNodeStats, SysOpsJobDTO, SysOpsTaskDTO, StorageNode } from '../../api/types'
 import { getOpsJobColor, getOpsJobLabel, getOpsTaskColor, getOpsTaskLabel } from '@/constants/status'
 import { StorageProviderType } from '@/constants/media'
+import { useDictStore } from '@/stores/dict'
+import { extractApiError } from '../../utils/apiError'
 
 const { t } = useI18n()
 
 const { toast } = useToast()
+const dictStore = useDictStore()
 
 const jobs = ref<SysOpsJobDTO[]>([])
 const stats = ref<StorageNodeStats[]>([])
 const nodes = ref<StorageNode[]>([])
 const loading = ref(false)
+const jobsLoaded = ref(false)
+const jobsError = ref('')
+const statsLoading = ref(false)
+const statsError = ref('')
+const nodesLoading = ref(false)
+const nodesLoaded = ref(false)
+const nodesError = ref('')
+const controlBusy = ref(false)
+const reading = computed(() => loading.value || statsLoading.value || nodesLoading.value)
+const canOperate = computed(() => jobsLoaded.value && nodesLoaded.value && !loading.value && !jobsError.value && !nodesLoading.value && !nodesError.value && !controlBusy.value)
+let mounted = true, taskRequest = 0
+onBeforeUnmount(() => { mounted = false; taskRequest++ })
 const expandedNodeId = ref<string | null>(null)
 
 // ─── 任务弹框 ───
@@ -26,6 +42,8 @@ const taskDialogJobId = ref('')
 const taskDialogJob = ref<SysOpsJobDTO | null>(null)
 const taskDialogTasks = ref<SysOpsTaskDTO[]>([])
 const taskDialogLoading = ref(false)
+const taskDialogLoaded = ref(false)
+const taskDialogError = ref('')
 const taskPage = ref(1)
 const taskPageSize = 20
 
@@ -34,35 +52,57 @@ const migrateDialogVisible = ref(false)
 const migrateSourceNodeId = ref('')
 const migrateTargetNodeId = ref('')
 const migrateScope = ref('ALL')
-const migrateScopeOptions = [
-  { title: computed(() => t('common.all')), value: 'ALL' },
-  { title: computed(() => t('settings.migrationRangeFiles')), value: 'FILES_ONLY' },
-  { title: computed(() => t('settings.migrationRangeAttachments')), value: 'ATTACHMENTS_ONLY' },
-  { title: computed(() => t('settings.migrationByCategory', { cat: 'BOOK' })), value: 'CATEGORY:BOOK' },
-  { title: computed(() => t('settings.migrationByCategory', { cat: 'VIDEO' })), value: 'CATEGORY:VIDEO' },
-  { title: computed(() => t('settings.migrationByCategory', { cat: 'COMIC' })), value: 'CATEGORY:COMIC' },
-]
+const migrateScopeOptions = computed(() => [
+  { title: t('common.all'), value: 'ALL' },
+  { title: t('settings.migrationRangeFiles'), value: 'FILES_ONLY' },
+  { title: t('settings.migrationRangeAttachments'), value: 'ATTACHMENTS_ONLY' },
+  { title: t('settings.migrationByCategory', { cat: dictStore.getLabel('MediaCategory', 'BOOK') }), value: 'CATEGORY:BOOK' },
+  { title: t('settings.migrationByCategory', { cat: dictStore.getLabel('MediaCategory', 'VIDEO') }), value: 'CATEGORY:VIDEO' },
+  { title: t('settings.migrationByCategory', { cat: dictStore.getLabel('MediaCategory', 'COMIC') }), value: 'CATEGORY:COMIC' },
+])
 const migrateValidation = ref<string | null>(null)
 const migrateLoading = ref(false)
 
 onMounted(() => {
+  dictStore.fetchAll()
   fetchJobs()
   fetchStats()
   fetchNodes()
 })
 
 async function fetchJobs() {
-  loading.value = true
-  try { const { data } = await getOpsJobs(); jobs.value = data } finally { loading.value = false }
+  if (loading.value) return
+  loading.value = true; jobsError.value = ''
+  try {
+    const { data } = await getOpsJobs()
+    if (!Array.isArray(data)) throw new Error('INVALID_JOBS_RESPONSE')
+    if (mounted) { jobs.value = data; jobsLoaded.value = true }
+  } catch (e: unknown) { if (mounted) jobsError.value = extractApiError(e, t('settings.opsLoadFailed')).message }
+  finally { if (mounted) loading.value = false }
 }
 
 async function fetchStats() {
-  try { const { data } = await getStorageNodeStats(); stats.value = data } catch { /* */ }
+  if (statsLoading.value) return
+  statsLoading.value = true; statsError.value = ''
+  try {
+    const { data } = await getStorageNodeStats()
+    if (!Array.isArray(data)) throw new Error('INVALID_STATS_RESPONSE')
+    if (mounted) stats.value = data
+  } catch (e: unknown) { if (mounted) statsError.value = extractApiError(e, t('settings.storageStatsLoadFailed')).message }
+  finally { if (mounted) statsLoading.value = false }
 }
 
 async function fetchNodes() {
-  try { const { data } = await getStorageNodes(); nodes.value = data } catch { /* */ }
+  if (nodesLoading.value) return
+  nodesLoading.value = true; nodesError.value = ''
+  try {
+    const { data } = await getStorageNodes()
+    if (!Array.isArray(data)) throw new Error('INVALID_NODES_RESPONSE')
+    if (mounted) { nodes.value = data; nodesLoaded.value = true }
+  } catch (e: unknown) { if (mounted) nodesError.value = extractApiError(e, t('settings.storageLoadFailed')).message }
+  finally { if (mounted) nodesLoading.value = false }
 }
+function refresh() { fetchJobs(); fetchStats(); fetchNodes() }
 
 // ─── 节点统计 ───
 function getNodeStats(nodeId: string): StorageNodeStats | undefined {
@@ -70,6 +110,7 @@ function getNodeStats(nodeId: string): StorageNodeStats | undefined {
 }
 
 function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
   if (!bytes || bytes === 0) return '0 B'
   // Long.MAX_VALUE (MinIO 等"无限"容量) 显示为"无限"
   if (bytes >= Number.MAX_SAFE_INTEGER || bytes >= 9e18) return '∞'
@@ -86,8 +127,15 @@ function getNodeName(nodeId: string): string {
 
 function capacityPercent(nodeId: string): number {
   const s = getNodeStats(nodeId)
-  if (!s || !s.metrics || s.metrics.totalCapacity === 0) return 0
-  return Math.round((s.metrics.usedCapacity / s.metrics.totalCapacity) * 100)
+  if (!hasCapacity(nodeId)) return 0
+  return Math.min(100, Math.max(0, Math.round((s!.metrics.usedCapacity / s!.metrics.totalCapacity) * 100)))
+}
+
+function hasCapacity(nodeId: string): boolean {
+  const metrics=getNodeStats(nodeId)?.metrics
+  return !!metrics && Number.isFinite(metrics.totalCapacity) && metrics.totalCapacity>0
+    && Number.isFinite(metrics.usedCapacity) && metrics.usedCapacity>=0
+    && Number.isFinite(metrics.availableCapacity) && metrics.availableCapacity>=0
 }
 
 function capacityColor(nodeId: string): string {
@@ -96,6 +144,9 @@ function capacityColor(nodeId: string): string {
   if (pct > 75) return 'warning'
   return 'primary'
 }
+
+function mediaCategoryLabel(value: string) { return dictStore.getLabel('MediaCategory', value) }
+function assetRoleLabel(value: string) { return dictStore.getLabel('AssetRole', value) }
 
 // ─── 节点关联的 Job ───
 function getJobsForNode(nodeId: string): SysOpsJobDTO[] {
@@ -129,21 +180,31 @@ function toggleNode(nodeId: string) {
 // ─── 任务弹框 ───
 async function openTaskDialog(jobId: string) {
   taskDialogJobId.value = jobId
-  taskDialogJob.value = jobs.value.find(j => j.id === jobId)
+  taskDialogJob.value = jobs.value.find(j => j.id === jobId) || null
   taskDialogTasks.value = []
+  taskDialogLoaded.value = false; taskDialogError.value = ''
   taskPage.value = 1
   taskDialogVisible.value = true
   await loadTasks()
 }
 
 async function loadTasks() {
+  if (!taskDialogVisible.value) return
+  const request = ++taskRequest, jobId = taskDialogJobId.value
   taskDialogLoading.value = true
+  taskDialogError.value = ''
+  const current = () => mounted && taskDialogVisible.value && taskRequest === request && taskDialogJobId.value === jobId
   try {
-    const { data } = await api.get(`/ops/jobs/${taskDialogJobId.value}/tasks`)
-    taskDialogTasks.value = data || []
-  } catch { taskDialogTasks.value = [] }
-  finally { taskDialogLoading.value = false }
+    const { data } = await api.get<SysOpsTaskDTO[]>(`/ops/jobs/${jobId}/tasks`)
+    if (!Array.isArray(data)) throw new Error('INVALID_TASKS_RESPONSE')
+    if (current()) {
+      taskDialogTasks.value = data; taskDialogLoaded.value = true
+      taskPage.value = Math.min(taskPage.value, Math.max(1, getTotalTaskPages()))
+    }
+  } catch (e: unknown) { if (current()) taskDialogError.value = extractApiError(e, t('settings.opsTasksLoadFailed')).message }
+  finally { if (current()) taskDialogLoading.value = false }
 }
+watch(taskDialogVisible, visible => { if (!visible) { taskRequest++; taskDialogLoading.value = false } })
 
 function getPaginatedTasks() {
   const start = (taskPage.value - 1) * taskPageSize
@@ -156,16 +217,31 @@ function getTotalTaskPages() {
 
 // ─── Job 控制 ───
 async function doPause(id: string) {
-  try { await pauseOpsJob(id); toast.success(t('settings.paused')); fetchJobs() } catch { toast.error(t('settings.pauseFailed')) }
+  await controlJob(() => pauseOpsJob(id), 'settings.paused', 'settings.pauseFailed')
 }
 async function doResume(id: string) {
-  try { await resumeOpsJob(id); toast.success(t('settings.resumed')); fetchJobs() } catch { toast.error(t('settings.resumeFailed')) }
+  await controlJob(() => resumeOpsJob(id), 'settings.resumed', 'settings.resumeFailed')
 }
 async function doCancel(id: string) {
-  try { await cancelOpsJob(id); toast.success(t('settings.cancelled')); fetchJobs() } catch { toast.error(t('settings.cancelFailed')) }
+  await controlJob(() => cancelOpsJob(id), 'settings.cancelled', 'settings.cancelFailed')
+}
+async function controlJob(operation: () => Promise<unknown>, successKey: string, errorKey: string) {
+  if (!canOperate.value) return
+  controlBusy.value = true
+  try {
+    await operation()
+    if (mounted) { toast.success(t(successKey)); await fetchJobs() }
+  } catch { if (mounted) toast.error(t(errorKey)) }
+  finally { if (mounted) controlBusy.value = false }
 }
 async function doRetry(taskId: string) {
-  try { await retryOpsTask(taskId); toast.success(t('workshop.retrySuccess')); loadTasks(); fetchJobs() } catch { toast.error(t('workshop.retryFailed')) }
+  if (!canOperate.value || taskDialogLoading.value || taskDialogError.value || !taskDialogLoaded.value) return
+  controlBusy.value = true
+  try {
+    await retryOpsTask(taskId)
+    if (mounted) { toast.success(t('workshop.retrySuccess')); await Promise.all([loadTasks(), fetchJobs()]) }
+  } catch { if (mounted) toast.error(t('workshop.retryFailed')) }
+  finally { if (mounted) controlBusy.value = false }
 }
 
 // ─── 迁移弹框 ───
@@ -204,9 +280,8 @@ async function doMigrate() {
     migrateDialogVisible.value = false
     fetchJobs()
     fetchStats()
-  } catch (e: any) {
-    const msg = e?.response?.data?.message || t('toast.createFailed')
-    toast.error(msg)
+  } catch (e: unknown) {
+    toast.error(extractApiError(e, t('toast.createFailed')).message)
   } finally { migrateLoading.value = false }
 }
 
@@ -215,8 +290,8 @@ const targetNodeOptions = computed(() => {
 })
 
 function getTargetName(job: SysOpsJobDTO): string {
-  if (!job.payload?.targetNodeId) return '-'
-  return getNodeName(job.payload.targetNodeId)
+  const targetNodeId = job.payload?.targetNodeId
+  return typeof targetNodeId === 'string' ? getNodeName(targetNodeId) : '-'
 }
 
 // ─── 计算节点上的总数据 ───
@@ -235,22 +310,32 @@ function totalDataSize(nodeId: string): number {
 </script>
 
 <template>
-  <div class="page-view">
+  <div class="page-view ops-page" :aria-busy="reading || controlBusy">
     <div class="page-toolbar">
-      <h3>{{ t('settings.ops') }}</h3>
+      <h3>{{ t('settings.opsJobs') }}</h3>
       <div class="page-toolbar-right">
-        <v-btn variant="tonal" size="small" icon="mdi-refresh" @click="fetchJobs(); fetchStats()" :loading="loading" />
+        <v-btn variant="text" size="small" prepend-icon="mdi-refresh" @click="refresh" :disabled="reading || controlBusy">{{ t('common.refresh') }}</v-btn>
       </div>
     </div>
 
-    <v-progress-linear v-if="loading" indeterminate color="primary" />
+    <v-progress-linear v-if="reading" indeterminate color="primary" />
 
     <!-- ═══ 存储节点列表 ═══ -->
+    <div class="page-body ops-body">
+      <v-alert v-if="nodesError" data-test="ops-nodes-error" type="error" variant="tonal" density="compact" class="ops-error mb-3">
+        {{ nodesError }}<template #append><v-btn variant="text" size="small" :disabled="nodesLoading || controlBusy" @click="fetchNodes">{{ t('common.retry') }}</v-btn></template>
+      </v-alert>
+      <v-alert v-if="statsError" data-test="ops-stats-error" type="error" variant="tonal" density="compact" class="ops-error mb-3">
+        {{ statsError }}<template #append><v-btn variant="text" size="small" :disabled="statsLoading || controlBusy" @click="fetchStats">{{ t('common.retry') }}</v-btn></template>
+      </v-alert>
+      <v-alert v-if="jobsError" data-test="ops-jobs-error" type="error" variant="tonal" density="compact" class="ops-error mb-3">
+        {{ jobsError }}<template #append><v-btn variant="text" size="small" :disabled="loading || controlBusy" @click="fetchJobs">{{ t('common.retry') }}</v-btn></template>
+      </v-alert>
     <div class="page-cards">
       <div v-for="n in nodes" :key="n.id" class="ops-node-card" :class="{ 'ops-node-expanded': expandedNodeId === n.id }">
         
         <!-- 节点头部 -->
-        <div class="ops-node-top" @click="toggleNode(n.id)">
+        <button type="button" class="ops-node-top" :aria-label="n.name" :aria-expanded="expandedNodeId === n.id" @click="toggleNode(n.id)">
           <div class="ops-node-info">
             <v-icon :color="n.providerType === StorageProviderType.LOCAL ? 'primary' : 'warning'" size="20">
               {{ n.providerType === StorageProviderType.LOCAL ? 'mdi-harddisk' : 'mdi-cloud-outline' }}
@@ -258,19 +343,19 @@ function totalDataSize(nodeId: string): number {
             <div>
               <div class="ops-node-name">{{ n.name }}</div>
               <div class="ops-node-sub">
-                <v-chip v-if="n.isMaintaining" size="x-small" color="warning" variant="tonal">{{ t('settings.maintaining') }}</v-chip>
-                <v-chip v-if="n.isReadonly" size="x-small" color="grey" variant="tonal">{{ t('common.readonly') }}</v-chip>
+                <v-chip v-if="n.isMaintaining" class="ops-status" size="x-small" color="warning" variant="tonal">{{ t('settings.maintaining') }}</v-chip>
+                <v-chip v-if="n.isReadonly" class="ops-status" size="x-small" color="grey" variant="tonal">{{ t('common.readonly') }}</v-chip>
                 <span class="ops-node-size" v-if="totalFileCount(n.id) > 0">
                   {{ totalFileCount(n.id) }} {{ t('settings.files') }} · {{ formatBytes(totalDataSize(n.id)) }}
                 </span>
               </div>
             </div>
           </div>
-          <v-btn :icon="expandedNodeId === n.id ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="small" variant="plain" />
-        </div>
+          <v-icon :icon="expandedNodeId === n.id ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="20" aria-hidden="true" />
+        </button>
 
         <!-- 容量条 -->
-        <div v-if="getNodeStats(n.id)?.metrics" class="ops-capacity">
+        <div v-if="hasCapacity(n.id)" class="ops-capacity">
           <div class="ops-capacity-header">
             <span class="ops-capacity-label">{{ t('settings.storageCapacity') }}</span>
             <span class="ops-capacity-value">
@@ -284,31 +369,35 @@ function totalDataSize(nodeId: string): number {
           </div>
         </div>
 
+        <p v-else-if="getNodeStats(n.id)" class="text-caption text-medium-emphasis">{{ t('settings.capacityUnknown') }}</p>
+
         <!-- 活跃迁移进度 -->
-        <div v-if="getActiveJobForNode(n.id)" class="ops-active-job">
-          <div class="ops-active-header">
-            <span class="ops-active-label">
-              <v-icon icon="mdi-swap-horizontal" size="14" color="info" class="mr-1" />
-              {{ t('settings.migrateTo') }} {{ getTargetName(getActiveJobForNode(n.id)) }}
-            </span>
-            <v-chip size="x-small" :color="statusColor(getActiveJobForNode(n.id).status)" variant="tonal">
-              {{ statusLabel(getActiveJobForNode(n.id).status) }}
-            </v-chip>
-          </div>
-          <v-progress-linear :model-value="progressOf(getActiveJobForNode(n.id))"
-            :color="statusColor(getActiveJobForNode(n.id).status)" height="6" rounded class="mt-1" />
-          <div class="ops-active-footer">
-            <span>{{ getActiveJobForNode(n.id).successCount || 0 }} / {{ getActiveJobForNode(n.id).totalCount || 0 }}</span>
-            <div class="ops-active-controls">
-              <v-btn v-if="getActiveJobForNode(n.id).status === 'RUNNING'" size="x-small" variant="tonal" color="warning"
-                prepend-icon="mdi-pause" @click.stop="doPause(getActiveJobForNode(n.id).id)">{{ t('workshop.stopJob') }}</v-btn>
-              <v-btn v-if="getActiveJobForNode(n.id).status === 'PAUSED'" size="x-small" variant="tonal" color="primary"
-                prepend-icon="mdi-play" @click.stop="doResume(getActiveJobForNode(n.id).id)">{{ t('settings.resume') }}</v-btn>
-              <v-btn size="x-small" variant="tonal" color="error"
-                prepend-icon="mdi-stop" @click.stop="doCancel(getActiveJobForNode(n.id).id)">{{ t('common.cancel') }}</v-btn>
+        <template v-for="activeJob in [getActiveJobForNode(n.id)]" :key="'active-' + n.id">
+          <div v-if="activeJob" class="ops-active-job">
+            <div class="ops-active-header">
+              <span class="ops-active-label">
+                <v-icon icon="mdi-swap-horizontal" size="14" color="info" class="mr-1" />
+                {{ t('settings.migrateTo') }} {{ getTargetName(activeJob) }}
+              </span>
+              <v-chip class="ops-status" size="x-small" :color="statusColor(activeJob.status)" variant="tonal">
+                {{ statusLabel(activeJob.status) }}
+              </v-chip>
+            </div>
+            <v-progress-linear :model-value="progressOf(activeJob)"
+              :color="statusColor(activeJob.status)" height="6" rounded class="mt-1" />
+            <div class="ops-active-footer">
+              <span>{{ activeJob.successCount || 0 }} / {{ activeJob.totalCount || 0 }}</span>
+              <div class="ops-active-controls">
+                <v-btn v-if="activeJob.status === 'RUNNING'" class="ops-control" size="x-small" variant="tonal" color="warning"
+                  prepend-icon="mdi-pause" :disabled="!canOperate" @click.stop="doPause(activeJob.id)">{{ t('settings.opsPause') }}</v-btn>
+                <v-btn v-if="activeJob.status === 'PAUSED'" class="ops-control" size="x-small" variant="tonal" color="primary"
+                  prepend-icon="mdi-play" :disabled="!canOperate" @click.stop="doResume(activeJob.id)">{{ t('settings.resume') }}</v-btn>
+                <v-btn class="ops-control" size="x-small" variant="tonal" color="error"
+                  prepend-icon="mdi-stop" :disabled="!canOperate" @click.stop="doCancel(activeJob.id)">{{ t('common.cancel') }}</v-btn>
+              </div>
             </div>
           </div>
-        </div>
+        </template>
 
         <!-- 展开后：数据分布 + 操作按钮 + 历史 Job -->
         <div v-if="expandedNodeId === n.id" class="ops-node-detail">
@@ -318,11 +407,11 @@ function totalDataSize(nodeId: string): number {
             <div class="ops-section-label">{{ t('settings.dataDistribution') }}</div>
             <div class="ops-stats-grid">
               <div v-for="c in getNodeStats(n.id)!.categoryStats" :key="'f-'+c.mediaType" class="ops-stat-item">
-                <span class="ops-stat-cat">{{ c.mediaType }}</span>
+                <span class="ops-stat-cat">{{ mediaCategoryLabel(c.mediaType) }}</span>
                 <span class="ops-stat-val">{{ c.fileCount }} {{ t('settings.files') }} · {{ formatBytes(c.totalSize) }}</span>
               </div>
               <div v-for="a in getNodeStats(n.id)!.attachmentStats" :key="'a-'+a.role" class="ops-stat-item">
-                <span class="ops-stat-cat">{{ a.role }}</span>
+                <span class="ops-stat-cat">{{ assetRoleLabel(a.role) }}</span>
                 <span class="ops-stat-val">{{ a.count }} {{ t('settings.items') }} · {{ formatBytes(a.totalSize) }}</span>
               </div>
               <div v-if="getNodeStats(n.id)!.trashPendingCount > 0" class="ops-stat-item ops-stat-trash">
@@ -336,8 +425,7 @@ function totalDataSize(nodeId: string): number {
 
           <!-- 操作按钮 -->
           <div class="ops-actions-bar">
-            <v-btn v-if="!n.isReadonly && !n.isMaintaining" color="primary" size="small" variant="tonal"
-              prepend-icon="mdi-swap-horizontal" @click="openMigrateDialog(n.id)">{{ t('settings.startMigration') }}</v-btn>
+            <span class="text-caption">{{ t('settings.migrationPathPending') }}</span>
           </div>
 
           <!-- 历史 Job 列表 -->
@@ -348,7 +436,7 @@ function totalDataSize(nodeId: string): number {
                 <v-icon :color="statusColor(job.status)" size="16"
                   :icon="job.status === 'RUNNING' ? 'mdi-loading mdi-spin' : job.status === 'COMPLETED' ? 'mdi-check-circle' : job.status === 'FAILED' ? 'mdi-alert-circle' : job.status === 'PAUSED' ? 'mdi-pause-circle' : 'mdi-circle-outline'" />
                 <span class="ops-job-target">{{ getTargetName(job) }}</span>
-                <v-chip size="x-small" :color="statusColor(job.status)" variant="tonal">{{ statusLabel(job.status) }}</v-chip>
+                <v-chip class="ops-status" size="x-small" :color="statusColor(job.status)" variant="tonal">{{ statusLabel(job.status) }}</v-chip>
                 <span class="ops-job-progress">{{ job.successCount || 0 }}/{{ job.totalCount || 0 }}</span>
               </div>
               <v-btn size="x-small" variant="tonal" color="primary" prepend-icon="mdi-format-list-bulleted"
@@ -358,10 +446,11 @@ function totalDataSize(nodeId: string): number {
         </div>
       </div>
 
-      <div v-if="!nodes.length && !loading" class="ops-empty">
+      <div v-if="nodesLoaded && !nodes.length && !nodesLoading && !nodesError" class="ops-empty">
         <v-icon icon="mdi-harddisk-off" size="48" color="grey" />
-        <div class="text-caption text-disabled mt-2">{{ t('settings.noStorageNodes') }}</div>
+        <div class="text-caption ops-muted mt-2">{{ t('settings.noStorageNodes') }}</div>
       </div>
+    </div>
     </div>
 
     <!-- ═══ 迁移弹框 ═══ -->
@@ -387,12 +476,12 @@ function totalDataSize(nodeId: string): number {
     </v-dialog>
 
     <!-- ═══ 任务弹框 ═══ -->
-    <v-dialog v-model="taskDialogVisible" max-width="700">
+    <v-dialog v-model="taskDialogVisible" max-width="700" scrollable :persistent="controlBusy">
       <v-card>
         <v-card-title>
           <div class="ops-task-dialog-title">
             <span>{{ t('nav.tasks') }}</span>
-            <v-chip v-if="taskDialogJob" size="small" :color="statusColor(taskDialogJob.status)" variant="tonal">
+            <v-chip v-if="taskDialogJob" class="ops-status" size="small" :color="statusColor(taskDialogJob.status)" variant="tonal">
               {{ statusLabel(taskDialogJob.status) }}
             </v-chip>
           </div>
@@ -402,16 +491,19 @@ function totalDataSize(nodeId: string): number {
         </v-card-title>
         <v-card-text>
           <v-progress-linear v-if="taskDialogLoading" indeterminate color="primary" class="mb-3" />
+          <v-alert v-if="taskDialogError" data-test="ops-tasks-error" type="error" variant="tonal" density="compact" class="ops-error mb-3">
+            {{ taskDialogError }}<template #append><v-btn variant="text" size="small" :disabled="taskDialogLoading || controlBusy" @click="loadTasks">{{ t('common.retry') }}</v-btn></template>
+          </v-alert>
           
           <div v-for="task in getPaginatedTasks()" :key="task.id" class="ops-task-row">
             <div class="ops-task-left">
               <v-icon :color="taskStatusColor(task.status)" size="16"
                 :icon="task.status === 'COMPLETED' ? 'mdi-check-circle' : task.status === 'FAILED' ? 'mdi-alert-circle' : task.status === 'RUNNING' ? 'mdi-loading mdi-spin' : task.status === 'CANCELLED' ? 'mdi-cancel' : 'mdi-circle-outline'" />
-              <span class="ops-task-key">{{ task.taskKey }}</span>
+              <span class="ops-task-key" :title="task.taskKey">{{ task.taskKey }}</span>
             </div>
             <div class="ops-task-right">
               <span class="ops-task-status">{{ taskStatusLabel(task.status) }}</span>
-              <v-btn v-if="task.status === 'FAILED'" size="x-small" variant="tonal" color="warning" @click="doRetry(task.id)">{{ t('workshop.retryJob') }}</v-btn>
+              <v-btn v-if="task.status === 'FAILED'" class="ops-control" size="x-small" variant="tonal" color="warning" :disabled="!canOperate || taskDialogLoading || !!taskDialogError" :aria-label="`${t('common.retry')} ${task.taskKey}`" @click="doRetry(task.id)">{{ t('common.retry') }}</v-btn>
               <v-tooltip v-if="task.errorMessage" :text="task.errorMessage" location="bottom">
                 <template #activator="{ props }">
                   <v-icon icon="mdi-information-outline" size="14" color="error" v-bind="props" />
@@ -420,16 +512,16 @@ function totalDataSize(nodeId: string): number {
             </div>
           </div>
 
-          <div v-if="!taskDialogTasks.length && !taskDialogLoading" class="ops-task-empty">{{ t('settings.noSubTasks') }}</div>
+          <div v-if="taskDialogLoaded && !taskDialogTasks.length && !taskDialogLoading && !taskDialogError" class="ops-task-empty">{{ t('settings.noSubTasks') }}</div>
         </v-card-text>
         <v-card-actions>
           <div class="ops-task-pagination">
-            <v-btn size="x-small" variant="tonal" :disabled="taskPage <= 1" @click="taskPage--">{{ t('common.prev') }}</v-btn>
+            <v-btn size="x-small" variant="tonal" :disabled="taskPage <= 1" @click="taskPage--">{{ t('settings.opsPreviousPage') }}</v-btn>
             <span class="ops-task-page">{{ taskPage }} / {{ getTotalTaskPages() || 1 }}</span>
-            <v-btn size="x-small" variant="tonal" :disabled="taskPage >= getTotalTaskPages()" @click="taskPage++">{{ t('common.next') }}</v-btn>
+            <v-btn size="x-small" variant="tonal" :disabled="taskPage >= getTotalTaskPages()" @click="taskPage++">{{ t('settings.opsNextPage') }}</v-btn>
           </div>
           <v-spacer />
-          <v-btn variant="text" @click="taskDialogVisible = false">{{ t('common.close') }}</v-btn>
+          <v-btn variant="text" :disabled="controlBusy" @click="taskDialogVisible = false">{{ t('common.close') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -440,7 +532,7 @@ function totalDataSize(nodeId: string): number {
 /* ─── 节点卡片 ─── */
 .ops-node-card {
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-theme-surface-variant));
+  border: 1px solid rgb(var(--v-theme-border-color));
   border-radius: 10px;
   padding: 16px;
   transition: border-color 0.2s;
@@ -448,68 +540,76 @@ function totalDataSize(nodeId: string): number {
 .ops-node-card:hover { border-color: rgb(var(--v-theme-primary), 0.3); }
 .ops-node-card.ops-node-expanded { border-color: rgb(var(--v-theme-primary), 0.5); }
 
-.ops-node-top { display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
-.ops-node-info { display: flex; align-items: center; gap: 12px; }
-.ops-node-name { font-size: 14px; font-weight: 600; }
+.ops-node-top { display: flex; width:100%;text-align:left;color:inherit;justify-content: space-between; align-items: center; gap:8px;cursor: pointer; border-radius:6px; }
+.ops-node-top:focus-visible {outline:2px solid rgb(var(--v-theme-primary));outline-offset:4px;}
+.ops-node-info { display: flex; align-items: center; gap: 12px; min-width:0; }
+.ops-node-name { font-size: 14px; font-weight: 600; overflow-wrap:anywhere; }
 .ops-node-sub { display: flex; gap: 4px; align-items: center; margin-top: 2px; flex-wrap: wrap; }
-.ops-node-size { font-size: 11px; color: rgb(var(--v-theme-secondary)); }
+.ops-node-size { font-size: 11px; color: rgb(var(--v-theme-on-surface-variant)); }
 
 /* ─── 容量条 ─── */
 .ops-capacity { margin-top: 10px; }
-.ops-capacity-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
-.ops-capacity-label { font-size: 11px; color: rgb(var(--v-theme-secondary)); }
+.ops-capacity-header { display: flex; justify-content: space-between; align-items: center; gap:8px;flex-wrap:wrap;margin-bottom: 4px; }
+.ops-capacity-label { font-size: 11px; color: rgb(var(--v-theme-on-surface-variant)); }
 .ops-capacity-value { font-size: 12px; font-weight: 500; }
-.ops-capacity-footer { display: flex; justify-content: space-between; font-size: 11px; color: rgb(var(--v-theme-secondary)); margin-top: 4px; }
+.ops-capacity-footer { display: flex; justify-content: space-between;gap:8px;flex-wrap:wrap;font-size: 11px; color: rgb(var(--v-theme-on-surface-variant)); margin-top: 4px; }
 
 /* ─── 活跃迁移 ─── */
 .ops-active-job { margin-top: 10px; padding: 10px; background: rgb(var(--v-theme-background)); border-radius: 8px; }
-.ops-active-header { display: flex; justify-content: space-between; align-items: center; }
-.ops-active-label { font-size: 12px; display: flex; align-items: center; }
-.ops-active-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 11px; color: rgb(var(--v-theme-secondary)); }
-.ops-active-controls { display: flex; gap: 4px; }
+.ops-active-header { display: flex; justify-content: space-between; align-items: center;gap:8px;flex-wrap:wrap; }
+.ops-active-label { font-size: 12px; display: flex; align-items: center;min-width:0;overflow-wrap:anywhere; }
+.ops-active-footer { display: flex; justify-content: space-between; align-items: center;gap:8px;flex-wrap:wrap;margin-top: 6px; font-size: 11px; color: rgb(var(--v-theme-on-surface-variant)); }
+.ops-active-controls { display: flex; gap: 4px;flex-wrap:wrap; }
 
 /* ─── 节点展开详情 ─── */
-.ops-node-detail { margin-top: 12px; border-top: 1px solid rgb(var(--v-theme-surface-variant)); padding-top: 12px; }
-.ops-section-label { font-size: 12px; font-weight: 600; color: rgb(var(--v-theme-secondary)); margin-bottom: 8px; }
+.ops-node-detail { margin-top: 12px; border-top: 1px solid rgb(var(--v-theme-border-color)); padding-top: 12px; }
+.ops-section-label { font-size: 12px; font-weight: 600; color: rgb(var(--v-theme-on-surface-variant)); margin-bottom: 8px; }
 
 /* ─── 数据分布 ─── */
 .ops-stats-section { margin-bottom: 12px; }
 .ops-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 4px 16px; }
 .ops-stat-item { display: flex; justify-content: space-between; font-size: 12px; padding: 3px 0; }
-.ops-stat-cat { color: rgb(var(--v-theme-secondary)); }
+.ops-stat-cat { color: rgb(var(--v-theme-on-surface-variant)); }
 .ops-stat-val { font-weight: 500; }
 .ops-stat-trash { color: rgb(var(--v-theme-warning)); }
-.ops-stat-empty { font-size: 12px; color: rgb(var(--v-theme-secondary)); text-align: center; padding: 4px 0; }
+.ops-stat-empty { font-size: 12px; color: rgb(var(--v-theme-on-surface-variant)); text-align: center; padding: 4px 0; }
 
 /* ─── 操作栏 ─── */
-.ops-actions-bar { margin-bottom: 12px; display: flex; gap: 8px; }
+.ops-actions-bar { margin-bottom: 12px; display: flex; gap: 8px;flex-wrap:wrap;color:rgb(var(--v-theme-on-surface-variant)); }
 
 /* ─── Job 列表 ─── */
 .ops-jobs-section { }
 .ops-job-item {
   display: flex; justify-content: space-between; align-items: center;
   padding: 8px 10px; background: rgb(var(--v-theme-background));
-  border-radius: 6px; margin-bottom: 4px;
+  border-radius: 6px; margin-bottom: 4px;gap:8px;flex-wrap:wrap;
 }
-.ops-job-info { display: flex; align-items: center; gap: 8px; }
-.ops-job-target { font-size: 13px; font-weight: 500; }
-.ops-job-progress { font-size: 11px; color: rgb(var(--v-theme-secondary)); }
+.ops-job-info { display: flex; align-items: center; gap: 8px;min-width:0;flex-wrap:wrap; }
+.ops-job-target { font-size: 13px; font-weight: 500;overflow-wrap:anywhere; }
+.ops-job-progress { font-size: 11px; color: rgb(var(--v-theme-on-surface-variant)); }
 
 /* ─── 任务弹框 ─── */
 .ops-task-dialog-title { display: flex; align-items: center; gap: 8px; }
-.ops-task-dialog-sub { font-size: 12px; color: rgb(var(--v-theme-secondary)); margin-top: 2px; font-weight: 400; }
+.ops-task-dialog-sub { font-size: 12px; color: rgb(var(--v-theme-on-surface-variant)); margin-top: 2px; font-weight: 400;white-space:normal;overflow-wrap:anywhere; }
 
-.ops-task-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 4px; border-bottom: 1px solid rgb(var(--v-theme-surface-variant)); }
+.ops-task-row { display: flex; justify-content: space-between; align-items: center;gap:8px;padding: 6px 4px; border-bottom: 1px solid rgb(var(--v-theme-border-color)); }
 .ops-task-row:last-child { border-bottom: none; }
 .ops-task-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .ops-task-key { font-size: 12px; font-family: 'JetBrains Mono', monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ops-task-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.ops-task-status { font-size: 11px; color: rgb(var(--v-theme-secondary)); }
-.ops-task-empty { font-size: 12px; color: rgb(var(--v-theme-secondary)); padding: 12px 0; text-align: center; }
+.ops-task-status { font-size: 11px; color: rgb(var(--v-theme-on-surface-variant)); }
+.ops-task-empty { font-size: 12px; color: rgb(var(--v-theme-on-surface-variant)); padding: 12px 0; text-align: center; }
 
 .ops-task-pagination { display: flex; align-items: center; gap: 8px; }
-.ops-task-page { font-size: 12px; color: rgb(var(--v-theme-secondary)); }
+.ops-task-page { font-size: 12px; color: rgb(var(--v-theme-on-surface-variant)); }
 
 /* ─── 空状态 ─── */
 .ops-empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 0; }
+.ops-body{min-height:0;}
+.ops-body .page-cards{flex:none;overflow:visible;padding:0;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));}
+.ops-muted{color:rgb(var(--v-theme-on-surface-variant));}
+.ops-error :deep(.v-alert__content){color:rgb(var(--v-theme-on-surface));}
+.ops-status :deep(.v-chip__content){color:rgb(var(--v-theme-on-surface));}
+.ops-control :deep(.v-btn__content){color:rgb(var(--v-theme-on-surface));}
+@media(max-width:650px){.ops-body{padding:16px;}.ops-task-row{flex-wrap:wrap;}.ops-task-left{flex-basis:100%;}.ops-task-right{flex-wrap:wrap;}.ops-task-dialog-title{flex-wrap:wrap;}}
 </style>

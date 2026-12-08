@@ -1,6 +1,6 @@
 package com.unifiedmedia.cms.pipeline.core;
 
-import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageConnection;
 
 /**
  * 前置物理搬运策略 — 将来源文件安全移动至 VFS 目标节点。
@@ -34,5 +34,5 @@ public interface VfsTransferStrategy {
      * @param relativePath 路由引擎渲染出的相对路径
      * @return 物理落盘后的文件信息（包含真实 fileSize、mimeType 等）
      */
-    VfsFile transfer(VfsSaveCommand cmd, StorageNode targetNode, String relativePath);
+    VfsFile transfer(VfsSaveCommand cmd, StorageConnection targetNode, String relativePath);
 }

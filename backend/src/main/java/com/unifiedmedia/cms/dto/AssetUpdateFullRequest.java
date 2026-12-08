@@ -9,9 +9,14 @@ import java.util.List;
 
 @Data
 public class AssetUpdateFullRequest {
+    /** Captured when opening the editor; selection changes must not retarget an edit. */
+    private java.util.UUID contentVersionId;
+    private Long expectedRowVersion;
+    private java.util.UUID taskId;
     // ── Asset fields ──
     private String title;
     private String originalTitle;
+    private java.util.List<String> aliases;
     private String tagline;
     private String summary;
     private String coverUrl;
@@ -23,6 +28,8 @@ public class AssetUpdateFullRequest {
     private String publisher;
     private String publishedDate;
     private String language;
+    private String translator;
+    private String isbn;
     private Integer pages;
     private Long wordCount;
     private Integer chapterCount;

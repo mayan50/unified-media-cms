@@ -1,37 +1,52 @@
 server:
-  port: 8090
+  # 裸跑默认只监听本机回环；需要局域网/NAS/反向代理访问时显式设置 SERVER_ADDRESS。
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:8090}
+  # 兼容 Nginx / Caddy / Cloudflare 等 HTTPS 反向代理透传 X-Forwarded-Proto/For/Host。
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:framework}
 
 spring:
+  servlet:
+    multipart:
+      max-file-size: ${CMS_UPLOAD_MAX_FILE_SIZE:200MB}
+      max-request-size: ${CMS_UPLOAD_MAX_REQUEST_SIZE:500MB}
+  config:
+    # 本机缓存连接文件（已忽略）；未创建时不连接 Redis。
+    # 锚定项目根绝对路径，不再按启动工作目录查找，避免 CWD 漂移。
+    # cms.project-root 由 ProjectDataRootEnvironmentPostProcessor 在配置解析前注入。
+    import: optional:file:${cms.project-root}/backend/cache-local.properties
   application:
     name: unified-media-cms
+  task:
+    scheduling:
+      pool:
+        size: ${CMS_SCHEDULING_POOL_SIZE:4}
+      thread-name-prefix: cms-sched-
 
   datasource:
-    url: jdbc:postgresql://localhost:5432/unified_media_cms
-    username: postgres
-    password: postgres
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/unified_media_cms}
+    username: ${DB_USERNAME:postgres}
+    # 本地默认仅示例（空密码，依赖本地开发库鉴权），生产必须通过 DB_PASSWORD 注入
+    password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
-      ddl-auto: update
+      # 数据库结构只由 Flyway 管理；Hibernate 只校验实体映射，禁止启动时偷偷改表。
+      ddl-auto: validate
+    open-in-view: false
     show-sql: false
     properties:
       hibernate:
         format_sql: true
-        dialect: org.hibernate.dialect.PostgreSQLDialect
 
-  ai:
-    ollama:
-      base-url: http://192.168.0.121:11434
-      chat:
-        options:
-          model: qwen3.5:9b
-    openai:
-      base-url: https://api.openai.com
-      api-key: ${OPENAI_API_KEY:sk-placeholder}
-      chat:
-        options:
-          model: gpt-4o-mini
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    # 旧开发库不做自动 baseline：非空且无历史表时必须显式重建，避免把不一致结构冒充 V1。
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    clean-disabled: true
 
 app:
   pipeline:
@@ -40,5 +55,75 @@ app:
     proxy-base-url: "/api/vfs/proxy?uri="
 
 cms:
+  content:
+    # 正式正文独立于可淘汰缓存。空节点 ID 使用系统 LOCAL 存储；部署可指定持久卷。
+    # 不兜底临时目录：cms.data-root 由 EPP 注入；EPP 缺失时占位符不可解析，启动 fail closed。
+    root: ${CMS_CONTENT_ROOT:${cms.data-root}/content}
+    storage-node-id: ${CMS_CONTENT_STORAGE_NODE_ID:}
+    # 新正文透明压缩；读取按资源自身记录，不随此配置改变已有文件。
+    compression: ${CMS_CONTENT_COMPRESSION:gzip}
+  storage:
+    # 容量展示短时缓存：页面往返与 WS 推送共用，默认5分钟；手动刷新绕过。
+    # 仅限制展示查询，发布前容量探针与阈值判断始终实时执行。
+    capacity-display-ttl-seconds: ${CMS_STORAGE_CAPACITY_DISPLAY_TTL_SECONDS:300}
+  metadata-cache:
+    redis-host: ${CMS_METADATA_REDIS_HOST:}
+    redis-port: ${CMS_METADATA_REDIS_PORT:6379}
+    redis-database: ${CMS_METADATA_REDIS_DATABASE:0}
+    redis-username: ${CMS_METADATA_REDIS_USERNAME:}
+    redis-password: ${CMS_METADATA_REDIS_PASSWORD:}
+    namespace: ${CMS_METADATA_CACHE_NAMESPACE:umcms:metadata:v1}
+    timeout-ms: ${CMS_METADATA_REDIS_TIMEOUT_MS:500}
+    enabled: ${CMS_METADATA_CACHE_ENABLED:true}
+    ttl-seconds: ${CMS_METADATA_CACHE_TTL_SECONDS:86400}
+  resources:
+    # 持久化索引与临时副本在同一受控根目录；部署时可指向可写持久卷。
+    temporary-root: ${CMS_RESOURCE_ROOT:${cms.data-root}/resources}
+    file-cache:
+      enabled: ${CMS_FILE_CACHE_ENABLED:true}
+      max-bytes: ${CMS_FILE_CACHE_MAX_BYTES:1073741824}
+      weekly-cleanup-enabled: ${CMS_FILE_CACHE_WEEKLY_CLEANUP:true}
+      cleanup-cron: ${CMS_FILE_CACHE_CLEANUP_CRON:0 0 3 * * MON}
+  library:
+    # 资源库可重建副本由系统统一安排：位置独立于正文/正式资料目录，容量、过期与回收在系统缓存设置里。
+    cache:
+      root: ${CMS_LIBRARY_CACHE_ROOT:${cms.data-root}/library-cache}
+      enabled: ${CMS_LIBRARY_CACHE_ENABLED:true}
+      max-bytes: ${CMS_LIBRARY_CACHE_MAX_BYTES:268435456}
+      retention-days: ${CMS_LIBRARY_CACHE_RETENTION_DAYS:30}
+      auto-cleanup-enabled: ${CMS_LIBRARY_CACHE_AUTO_CLEANUP:true}
+      cleanup-cron: ${CMS_LIBRARY_CACHE_CLEANUP_CRON:0 30 3 * * *}
   plugin:
-    dir: "./plugins"
+    dir: ${CMS_PLUGIN_DIR:${cms.project-root}/plugins}
+  security:
+    secrets:
+      # SEC-01B.1：AES-256 主密钥（标准 Base64，解码后严格 32 字节）。
+      # 未配置时应用可启动，加密能力 disabled；配置非法时启动失败（fail closed）。
+      # 生成示例（不要把结果提交进仓库）：openssl rand -base64 32
+      master-key: ${CMS_SECRET_MASTER_KEY:}
+      # Persistent local key. Never put this file in /tmp; back it up with deployment data.
+      # Generated once only for an empty credential store. Missing keys never block the app.
+      # 不兜底临时目录：找不到稳定数据根时启动失败，要求显式配置。
+      key-file: ${CMS_SECRET_KEY_FILE:${cms.data-root}/local-secrets/master.key}
+  auth:
+    # 生产默认开启认证（Fail-Closed）；本机开发可在 scripts/dev.sh 中设置 CMS_AUTH_ENABLED=false。
+    enabled: ${CMS_AUTH_ENABLED:true}
+    # 当 enabled=false 且监听非环回地址时默认拒绝启动，避免线上误裸奔。
+    allow-insecure-remote: ${CMS_AUTH_ALLOW_INSECURE_REMOTE:false}
+    # auto: 依据请求是否 HTTPS（含反代 X-Forwarded-Proto: https）自动加 Secure 属性。
+    cookie-secure: ${CMS_AUTH_COOKIE_SECURE:auto}
+    session-hours: ${CMS_AUTH_SESSION_HOURS:24}
+    remember-days: ${CMS_AUTH_REMEMBER_DAYS:30}
+    min-password-length: ${CMS_AUTH_MIN_PASSWORD_LENGTH:10}
+    max-failed-attempts: ${CMS_AUTH_MAX_FAILED_ATTEMPTS:5}
+    lockout-minutes: ${CMS_AUTH_LOCKOUT_MINUTES:15}
+    allowed-origins: ${CMS_AUTH_ALLOWED_ORIGINS:}
+    issuer: ${CMS_AUTH_ISSUER:墨卷 Unified Media}
+    # 应急 2FA 重置：填用户名后重启一次将关闭该账号 2FA 并记审计日志（处理完请立即移除）。
+    reset-2fa-user: ${CMS_AUTH_RESET_2FA_USER:}
+    # 首次初始化保护：配置令牌后 /api/auth/setup 须校验令牌；未配置令牌时默认仅允许本机回环地址初始化。
+    setup-token: ${CMS_AUTH_SETUP_TOKEN:}
+    require-setup-token: ${CMS_AUTH_REQUIRE_SETUP_TOKEN:false}
+  frontend:
+    # 单容器部署时指向前端 dist 静态目录；为空则仅走 classpath:/static/。
+    dir: ${CMS_FRONTEND_DIR:}

@@ -1,51 +1,29 @@
 package com.unifiedmedia.cms.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.unifiedmedia.cms.pipeline.core.ConnectionTestResult;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
-
-import java.util.Locale;
-import com.unifiedmedia.cms.dto.PathProbeResult;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
-import com.unifiedmedia.cms.entity.AssetAttachment;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
-import com.unifiedmedia.cms.entity.AssetFile;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
+import com.unifiedmedia.cms.dto.StorageNodeResponse;
 import com.unifiedmedia.cms.entity.StorageNode;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.entity.StorageRouting;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
+import com.unifiedmedia.cms.pipeline.core.ConnectionTestResult;
 import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.core.StorageMetrics;
 import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
+import com.unifiedmedia.cms.pipeline.storage.StorageProviderRegistry;
 import com.unifiedmedia.cms.repository.*;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
+import com.unifiedmedia.cms.security.resolve.SecretConfigWriteService;
+import com.unifiedmedia.cms.security.resolve.SecretFieldUpdate;
+import com.unifiedmedia.cms.security.resolve.SecretUpdateAction;
+import com.unifiedmedia.cms.security.storage.StorageCredentialPolicy;
 import lombok.RequiredArgsConstructor;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import lombok.extern.slf4j.Slf4j;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.http.HttpStatus;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.stereotype.Service;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.transaction.annotation.Transactional;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import org.springframework.web.server.ResponseStatusException;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
-import java.nio.file.Files;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
-import java.nio.file.Path;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 import java.util.*;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
-import java.util.stream.Collectors;
-import com.unifiedmedia.cms.pipeline.core.StorageProviderType;
 
 @Slf4j
 @Service
@@ -66,6 +44,10 @@ public class StorageService {
     private final SysOpsJobRepository sysOpsJobRepository;
     private final ObjectMapper objectMapper;
     private final StorageAdapterRegistry adapterRegistry;
+    private final StorageProviderRegistry providerRegistry;
+    private final SecretConfigWriteService secretConfigWriteService;
+    private final StorageCredentialPolicy storageCredentialPolicy;
+    private final StorageCapacityDisplayCache capacities;
 
     @Transactional(readOnly = true)
     public List<StorageNode> getAllNodes() {
@@ -78,28 +60,43 @@ public class StorageService {
                 .orElseThrow(() -> new IllegalArgumentException("Storage node not found: " + id));
     }
 
+    @Transactional(readOnly = true)
+    public List<StorageNodeResponse> getAllNodeResponses() {
+        return storageNodeRepository.findAll().stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public StorageNodeResponse getNodeResponse(UUID id) {
+        return toResponse(getNode(id));
+    }
+
     @Transactional
     public StorageNode createNode(String name, String providerType, Map<String, Object> connectionConfig,
-                                   Boolean isReadonly, String basePath, Boolean autoCreateBucket) {
-        // 校验 providerType 必须是合法枚举值
-        validateProviderType(providerType);
+                                   Map<String, SecretFieldUpdate> credentialUpdates,
+                                   Boolean isReadonly, Boolean autoCreateBucket) {
+        return createNode(name,providerType,connectionConfig,credentialUpdates,isReadonly,autoCreateBucket,null);
+    }
 
-        // 校验 connectionConfig 必填字段
-        validateConnectionConfig(providerType, connectionConfig);
+    @Transactional
+    public StorageNode createNode(String name,String providerType,Map<String,Object> connectionConfig,
+            Map<String,SecretFieldUpdate> credentialUpdates,Boolean isReadonly,Boolean autoCreateBucket,Long autoSwitchThreshold) {
+        validateProviderType(providerType);
+        Map<String, Object> protectedConfig = buildProtectedConfig(
+                providerType, connectionConfig, credentialUpdates, Map.of(), true, false);
+        validateConnectionConfig(providerType, protectedConfig);
 
         StorageNode node = StorageNode.builder()
                 .name(name)
                 .providerType(providerType)
-                .connectionConfig(serializeJson(connectionConfig != null ? connectionConfig : Map.of()))
-                .basePath(basePath)
-                .isReadonly(isReadonly != null ? isReadonly : false)
-                .autoSwitchThreshold(DEFAULT_AUTO_SWITCH_THRESHOLD)
+                .connectionConfig(serializeJson(protectedConfig))
+                .isReadonly(Boolean.TRUE.equals(isReadonly)||!storageCredentialPolicy.definition(providerType).capabilities().contains(com.unifiedmedia.cms.storage.spi.StorageProviderDefinition.Capability.WRITE))
+                .autoSwitchThreshold(autoSwitchThreshold==null?DEFAULT_AUTO_SWITCH_THRESHOLD:autoSwitchThreshold)
                 .build();
         node = storageNodeRepository.save(node);
 
         // MinIO/S3 自动创建桶
         if (autoCreateBucket != null && autoCreateBucket
-                && (StorageProviderType.MINIO.name().equals(providerType) || StorageProviderType.S3.name().equals(providerType))) {
+                && (storageCredentialPolicy.definition(providerType).capabilities().contains(com.unifiedmedia.cms.storage.spi.StorageProviderDefinition.Capability.CREATE_CONTAINER))) {
             try {
                 StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
                 boolean created = adapter.ensureBucket(node);
@@ -128,9 +125,10 @@ public class StorageService {
 
     @Transactional
     public StorageNode updateNode(UUID id, String name, String providerType,
-                                   Map<String, Object> connectionConfig, Boolean isReadonly,
-                                   Long autoSwitchThreshold, String basePath) {
-        StorageNode node = storageNodeRepository.findById(id)
+                                   Map<String, Object> connectionConfig,
+                                   Map<String, SecretFieldUpdate> credentialUpdates, Boolean isReadonly,
+                                   Long autoSwitchThreshold) {
+        StorageNode node = storageNodeRepository.lockResourceConnection(id)
                 .orElseThrow(() -> new IllegalArgumentException("Storage node not found: " + id));
 
         // 检查 providerType 变更限制：有文件的节点禁止修改
@@ -143,18 +141,35 @@ public class StorageService {
             }
         }
 
-        if (name != null) node.setName(name);
-        if (providerType != null) node.setProviderType(providerType);
-        if (connectionConfig != null) {
-            // 校验新 config 必填字段（用最终 providerType 判断）
-            String finalProviderType = providerType != null ? providerType : node.getProviderType();
-            validateConnectionConfig(finalProviderType, connectionConfig);
-            node.setConnectionConfig(serializeJson(connectionConfig));
+        String oldProviderType = node.getProviderType();
+        String finalProviderType = providerType != null ? providerType : oldProviderType;
+        boolean providerChanged = !finalProviderType.equals(oldProviderType);
+        Map<String, Object> ordinaryConfig = connectionConfig != null
+                ? connectionConfig
+                : storageCredentialPolicy.publicConfig(oldProviderType, node.getConfig());
+        boolean identityChanged = providerChanged;
+        for (String key : storageCredentialPolicy.definition(finalProviderType).identityFields()) {
+            if (!java.util.Objects.equals(ordinaryConfig.get(key), node.getConfig().get(key))) identityChanged = true;
         }
+        if (identityChanged && (assetFileRepository.countByStorageNodeId(id) > 0
+                || attachmentRepository.countByStorageNodeId(id) > 0 || storageNodeRepository.hasResourceReferences(id))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "该连接仍被文件或工作流引用，不能更换服务入口或桶；请新建连接并明确迁移位置");
+        }
+        Map<String, Object> protectedConfig = buildProtectedConfig(
+                finalProviderType, ordinaryConfig, credentialUpdates, node.getConfig(), false, providerChanged);
+        validateConnectionConfig(finalProviderType, protectedConfig);
+
+        if (name != null) node.setName(name);
+        node.setProviderType(finalProviderType);
+        node.setConnectionConfig(serializeJson(protectedConfig));
         if (isReadonly != null) node.setIsReadonly(isReadonly);
+        if(!storageCredentialPolicy.definition(finalProviderType).capabilities().contains(com.unifiedmedia.cms.storage.spi.StorageProviderDefinition.Capability.WRITE))node.setIsReadonly(true);
         if (autoSwitchThreshold != null) node.setAutoSwitchThreshold(autoSwitchThreshold);
-        if (basePath != null) node.setBasePath(basePath);
-        return storageNodeRepository.save(node);
+        StorageNode saved = storageNodeRepository.save(node);
+        // 连接身份/登录状态变化后，旧容量的展示结果不能继续回显。
+        capacities.invalidate(id);
+        return saved;
     }
 
     @Transactional
@@ -165,83 +180,51 @@ public class StorageService {
         return storageNodeRepository.save(node);
     }
 
-    /**
-     * 基础路径变更的探针校验。
-     *
-     * 校验流程：
-     * 1. 目录物理探活 — Files.exists() + Files.isReadable()
-     * 2. 空节点放行 — 无文件直接通过
-     * 3. 抽样探针 — 按目录前缀分散取样，最多 N 个（LOCAL/S3/MINIO=10, WEBDAV=5）
-     *    构造临时 StorageNode（克隆原节点，改 basePath 为新值，不持久化）
-     *    调用 adapter.batchExists(tempNode, samplePaths)
-     * 4. 全部通过 → 返回 ok
-     */
-    @Transactional(readOnly = true)
-    public PathProbeResult verifyBasePath(UUID nodeId, String newBasePath) {
-        StorageNode node = storageNodeRepository.findById(nodeId)
-                .orElseThrow(() -> new IllegalArgumentException("Storage node not found: " + nodeId));
 
-        // ① 目录物理探活（仅对 LOCAL 类型）
-        if (StorageProviderType.LOCAL.name().equals(node.getProviderType())) {
-            Path newPath = Path.of(newBasePath);
-            if (!Files.exists(newPath)) {
-                return PathProbeResult.fail(newBasePath,
-                        "新目录不存在：" + newBasePath + "。请先在服务器上创建并挂载。");
-            }
-            if (!Files.isReadable(newPath)) {
-                return PathProbeResult.fail(newBasePath,
-                        "新目录无读取权限：" + newBasePath + "。请检查目录权限。");
-            }
+    public StorageNodeResponse toResponse(StorageNode node) {
+        var providerDef = providerRegistry.find(node.getProviderType()).orElse(null);
+        String providerLabel = providerDef != null ? providerDef.label() : null;
+        String providerIcon = providerDef != null ? providerDef.icon() : null;
+        if(!storageCredentialPolicy.available(node.getProviderType()))return StorageNodeResponse.builder()
+            .id(node.getId()).name(node.getName()).providerType(node.getProviderType())
+            .providerLabel(providerLabel).providerIcon(providerIcon)
+            .providerAvailable(false).localZeroCopy(false).cloudStorage(true)
+            .connectionConfig(Map.of()).credentialStates(Map.of()).isReadonly(node.getIsReadonly()).isMaintaining(node.getIsMaintaining())
+            .sourceFileOperationsSupported(false).sourceDirectoryOperationsSupported(false).autoSwitchThreshold(node.getAutoSwitchThreshold()).createdAt(node.getCreatedAt()).build();
+        Map<String, Object> persisted = node.getConfig();
+        StorageCredentialPolicy.ProviderSchema schema = storageCredentialPolicy.schema(node.getProviderType());
+        Map<String, Boolean> states = new LinkedHashMap<>();
+        for (String field : schema.sensitiveFields()) {
+            states.put(field, storageCredentialPolicy.credentialConfigured(
+                    node.getProviderType(), field, persisted.get(field)));
         }
-
-        // ② 空节点放行
-        long fileCount = assetFileRepository.countByStorageNodeId(nodeId);
-        long attCount = attachmentRepository.countByStorageNodeId(nodeId);
-        if (fileCount == 0 && attCount == 0) {
-            log.info("[StorageService] Empty node, basePath update allowed: nodeId={}", nodeId);
-            return PathProbeResult.ok(newBasePath);
-        }
-
-        // ③ 抽样探针
-        int sampleSize = getProbeSampleSize(node.getProviderType());
-        List<String> samplePaths = sampleRelativePaths(nodeId, sampleSize);
-        if (samplePaths.isEmpty()) {
-            return PathProbeResult.ok(newBasePath);
-        }
-
-        // 构造临时 StorageNode（克隆原节点，改 basePath，不持久化）
-        StorageNode tempNode = StorageNode.builder()
+        StorageAdapter adapter = safeAdapter(node.getProviderType());
+        boolean localZeroCopy = adapter != null && adapter.isLocalZeroCopy();
+        boolean cloudStorage = adapter != null ? adapter.isCloudStorage() : !"LOCAL".equals(node.getProviderType()) && !"WEBDAV".equals(node.getProviderType());
+        boolean sourceMutation = adapter != null && adapter.supportsSourceMutation();
+        return StorageNodeResponse.builder()
                 .id(node.getId())
                 .name(node.getName())
                 .providerType(node.getProviderType())
-                .connectionConfig(node.getConnectionConfig())
-                .basePath(newBasePath)  // 用新路径
+                .providerLabel(providerLabel)
+                .providerIcon(providerIcon)
+                .providerAvailable(true)
+                .localZeroCopy(localZeroCopy)
+                .cloudStorage(cloudStorage)
+                .connectionConfig(storageCredentialPolicy.publicConfig(node.getProviderType(), persisted))
+                .credentialStates(states)
                 .isReadonly(node.getIsReadonly())
-                .autoSwitchThreshold(node.getAutoSwitchThreshold())
                 .isMaintaining(node.getIsMaintaining())
+                .sourceFileOperationsSupported(sourceMutation)
+                .sourceDirectoryOperationsSupported(localZeroCopy && sourceMutation)
+                .autoSwitchThreshold(node.getAutoSwitchThreshold())
+                .createdAt(node.getCreatedAt())
                 .build();
-
-        StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
-        List<String> missing = adapter.batchExists(tempNode, samplePaths);
-
-        if (missing.isEmpty()) {
-            log.info("[StorageService] Path probe passed: nodeId={}, newBasePath={}, samples={}", nodeId, newBasePath, samplePaths.size());
-            return PathProbeResult.ok(newBasePath);
-        } else {
-            log.warn("[StorageService] Path probe failed: nodeId={}, newBasePath={}, missing={}", nodeId, newBasePath, missing);
-            return PathProbeResult.fail(newBasePath, missing);
-        }
     }
 
-    /**
-     * 更新 basePath（需先通过 verifyBasePath 校验）。
-     */
-    @Transactional
-    public StorageNode updateBasePath(UUID id, String newBasePath) {
-        StorageNode node = storageNodeRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Storage node not found: " + id));
-        node.setBasePath(newBasePath);
-        return storageNodeRepository.save(node);
+    private StorageAdapter safeAdapter(String providerType) {
+        try { return adapterRegistry.getAdapter(providerType); }
+        catch (RuntimeException unavailable) { return null; }
     }
 
     /**
@@ -249,7 +232,7 @@ public class StorageService {
      */
     @Transactional
     public void deleteNode(UUID id) {
-        StorageNode node = storageNodeRepository.findById(id)
+        StorageNode node = storageNodeRepository.lockResourceConnection(id)
                 .orElseThrow(() -> new IllegalArgumentException("Storage node not found: " + id));
 
         // 1. asset_files 有记录？
@@ -268,7 +251,7 @@ public class StorageService {
 
         // 3. storage_routings 被引用？
         List<StorageRouting> routings = storageRoutingRepository.findAll();
-        boolean referenced = routings.stream().anyMatch(r -> r.getPrimaryNode().getId().equals(id));
+        boolean referenced = routings.stream().anyMatch(r -> r.getPrimaryNode()!=null && r.getPrimaryNode().getId().equals(id));
         if (referenced) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "无法删除：该节点仍被存储路由规则引用。请先移除或修改引用此节点的路由规则。");
@@ -288,22 +271,74 @@ public class StorageService {
                     "无法删除：该节点有正在执行的迁移任务。请等待迁移任务完成。");
         }
 
+        if (storageNodeRepository.hasResourceReferences(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "无法删除：该连接仍被工作流、受管资源或资料库资源位置引用，请先处理相关引用。");
+        }
+
         storageNodeRepository.deleteById(id);
+        capacities.invalidate(id);
         log.info("[StorageService] Storage node deleted: id={}, name={}", id, node.getName());
     }
 
     @Transactional(readOnly = true)
     public List<VfsFile> browseNode(UUID nodeId, String path) {
+        return browseNode(nodeId,path,false);
+    }
+    /** 单次浏览条目预算：任何存储超预算都按 DIRECTORY_TOO_LARGE 统一拒绝并报数，避免巨型列表拖垮前端与存储限流。 */
+    private static final long BROWSE_ENTRY_LIMIT = 10_000L;
+    @Transactional(readOnly = true)
+    public List<VfsFile> browseNode(UUID nodeId,String path,boolean refresh) {
         StorageNode node = getNode(nodeId);
-        return adapterRegistry.getAdapter(node.getProviderType()).listFiles(node, path);
+        var adapter=adapterRegistry.getAdapter(node.getProviderType());
+        if(refresh)adapter.refreshDirectory(node,path);
+        var sample=adapter.listFiles(node, path, BROWSE_ENTRY_LIMIT);
+        long size=sample.exactCount()!=null?sample.exactCount():sample.atLeast()!=null?sample.atLeast():sample.entries().size();
+        if(size>BROWSE_ENTRY_LIMIT||sample.truncated()&&size>=BROWSE_ENTRY_LIMIT)
+            throw new com.unifiedmedia.cms.storage.spi.StorageProviderException(
+                com.unifiedmedia.cms.storage.spi.StorageProviderException.Code.DIRECTORY_TOO_LARGE,
+                "目录约有 "+size+" 项，超过单次浏览上限 "+BROWSE_ENTRY_LIMIT+"，未加载文件列表");
+        return sample.entries();
+    }
+    @Transactional(readOnly = true)
+    public List<StorageAdapter.DirectoryBreadcrumb> directoryBreadcrumbs(UUID nodeId,String path) {
+        StorageNode node=getNode(nodeId);
+        return adapterRegistry.getAdapter(node.getProviderType()).directoryBreadcrumbs(node,path);
     }
 
     /**
-     * 获取所有存储节点的实时容量指标 + 资产分类统计。
+     * 目录浏览器「新建文件夹」：用户显式创建目录，与写入时的自动建目录解耦。
+     * 只读/维护中如实拒绝；适配器未实现（如云盘插件暂未接入建目录 API）按 501 语义上抛，前端如实提示。
+     */
+    public String createNodeDirectory(UUID nodeId,String path) {
+        StorageNode node=getNode(nodeId);
+        if(Boolean.TRUE.equals(node.getIsReadonly())||Boolean.TRUE.equals(node.getIsMaintaining()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"存储节点只读或正在维护，不能创建目录");
+        if(path==null||path.isBlank()||!path.startsWith("/"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"目录路径不能为空且必须是绝对路径");
+        var adapter=adapterRegistry.getAdapter(node.getProviderType());
+        try {
+            adapter.createDirectory(node,path);
+            return adapter.canonicalPath(node,path);
+        }catch(UnsupportedOperationException unimplemented) {
+            throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED,"该存储类型暂不支持在线新建文件夹");
+        }
+    }
+
+    /**
+     * 获取所有存储节点的容量展示指标 + 资产分类统计。
+     * 容量走展示短时缓存（默认5分钟）；发布前校验仍用实时探针。
      */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getStorageNodeStats() {
+        return getStorageNodeStats(false);
+    }
+
+    /** refresh=true 由手动刷新触发，绕过展示缓存 TTL 重查。 */
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getStorageNodeStats(boolean refresh) {
         List<StorageNode> nodes = storageNodeRepository.findAll();
+        Map<UUID, StorageCapacityService.Capacity> measured = capacities.readAll(nodes, refresh);
         List<Map<String, Object>> result = new ArrayList<>();
 
         for (StorageNode node : nodes) {
@@ -315,7 +350,7 @@ public class StorageService {
             stats.put("isReadonly", node.getIsReadonly());
             stats.put("isMaintaining", node.getIsMaintaining());
 
-            stats.put("metrics", getMetricsForNode(node));
+            stats.put("metrics", measured.get(node.getId()));
 
             List<Object[]> fileStats = assetFileRepository.countByStorageNodeIdGroupByMediaType(node.getId());
             List<Map<String, Object>> categoryStats = new ArrayList<>();
@@ -350,82 +385,63 @@ public class StorageService {
         return result;
     }
 
+    /** WS 推送复用页面同一份展示缓存，避免每 10 秒绕过 TTL 重新探测。 */
     public List<Map<String, Object>> getStorageMetricsOnly() {
         List<StorageNode> nodes = storageNodeRepository.findAll();
+        Map<UUID, StorageCapacityService.Capacity> measured = capacities.readAll(nodes, false);
         List<Map<String, Object>> result = new ArrayList<>();
         for (StorageNode node : nodes) {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("nodeId", node.getId().toString());
-            entry.put("metrics", getMetricsForNode(node));
+            entry.put("metrics", measured.get(node.getId()));
             result.add(entry);
         }
         return result;
     }
 
-    /** 获取单个节点的存储指标（失败时返回零值） */
-    private Map<String, Object> getMetricsForNode(StorageNode node) {
-        try {
-            StorageMetrics metrics = adapterRegistry.getAdapter(node.getProviderType())
-                    .getStorageMetrics(node);
-            return Map.of(
-                    "totalCapacity", metrics.totalCapacity(),
-                    "usedCapacity", metrics.usedCapacity(),
-                    "availableCapacity", metrics.availableCapacity()
-            );
-        } catch (Exception e) {
-            return Map.of(
-                    "totalCapacity", 0L,
-                    "usedCapacity", 0L,
-                    "availableCapacity", 0L
-            );
+    /**
+     * 缓存管理入口：容量展示缓存的用途、有效状态与条目数。
+     * 只报告展示查询的键与时间，不伪造精确内存占用；发布前实时探针不在其中。
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> getCapacityDisplayCacheSummary() {
+        List<StorageNode> nodes = storageNodeRepository.findAll();
+        Map<UUID, String> names = new LinkedHashMap<>();
+        for (StorageNode node : nodes) names.put(node.getId(), node.getName());
+        var summary = capacities.summary();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (var item : summary.items()) {
+            String nodeName = names.get(item.nodeId());
+            if (nodeName == null) {
+                // 节点已被删除但条目尚未显式失效时清掉，避免管理页显示不可达条目。
+                capacities.invalidate(item.nodeId());
+                continue;
+            }
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("nodeId", item.nodeId().toString());
+            entry.put("nodeName", nodeName);
+            entry.put("state", item.state());
+            entry.put("attemptedAt", item.attemptedAt());
+            entry.put("capturedAt", item.capturedAt());
+            entry.put("expiresAt", item.expiresAt());
+            entry.put("stale", item.stale());
+            entry.put("refreshFailed", item.refreshFailed());
+            items.add(entry);
         }
+        items.sort(Comparator.comparing(item -> String.valueOf(item.get("nodeName"))));
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("ttlSeconds", summary.ttlSeconds());
+        result.put("entries", items.size());
+        result.put("validEntries", items.stream().filter(item -> "VALID".equals(item.get("state"))).count());
+        result.put("expiredEntries", items.stream().filter(item -> "EXPIRED".equals(item.get("state"))).count());
+        result.put("items", items);
+        return result;
     }
 
-    // ═══════════════════════════════════════
-    //  探针校验辅助方法
-    // ═══════════════════════════════════════
-
-    /**
-     * 根据存储类型确定抽样数量。
-     */
-    private int getProbeSampleSize(String providerType) {
-        // 已知的存储类型使用较大采样量
-        if (StorageProviderType.LOCAL.name().equals(providerType)
-                || StorageProviderType.S3.name().equals(providerType)
-                || StorageProviderType.MINIO.name().equals(providerType)) {
-            return 10;
-        }
-        if ("WEBDAV".equals(providerType)) return 5;
-        return 5;
-    }
-
-    /**
-     * 按目录前缀分散抽样，从 asset_files 和 asset_attachments 中各取若干。
-     * 优先从不同目录前缀取样，确保覆盖面广。
-     */
-    private List<String> sampleRelativePaths(UUID nodeId, int maxSamples) {
-        Set<String> paths = new LinkedHashSet<>();
-
-        // 从 asset_attachments 取样
-        List<AssetAttachment> attachments = attachmentRepository.findByStorageNodeId(nodeId);
-        for (AssetAttachment att : attachments) {
-            if (paths.size() >= maxSamples) break;
-            if (att.getRelativePath() != null) {
-                paths.add(att.getRelativePath());
-            }
-        }
-
-        // 从 asset_files 取样
-        List<AssetFile> files = assetFileRepository.findByStorageNodeId(nodeId);
-        for (AssetFile file : files) {
-            if (paths.size() >= maxSamples) break;
-            if (file.getRemotePath() != null) {
-                // remote_path 是绝对路径，转为相对路径
-                paths.add(file.getRemotePath());
-            }
-        }
-
-        return new ArrayList<>(paths);
+    /** 清理容量展示结果；传 null 表示全部清理。只影响展示查询，发布前校验仍实时探测。 */
+    public void clearCapacityDisplayCache(UUID nodeId) {
+        if (nodeId == null) capacities.invalidateAll();
+        else capacities.invalidate(nodeId);
     }
 
     /**
@@ -435,13 +451,69 @@ public class StorageService {
         if (providerType == null || providerType.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "providerType is required");
         }
-        try {
-            StorageProviderType.valueOf(providerType.toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Invalid providerType: '" + providerType + "'. Valid values: " +
-                    Arrays.stream(StorageProviderType.values()).map(StorageProviderType::name).toList());
+        try {storageCredentialPolicy.definition(providerType);}
+        catch(IllegalArgumentException unavailable){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"存储提供方未安装或不可用");}
+    }
+
+    /**
+     * 把普通连接字段与显式凭据更新合并为可持久化配置。
+     * 整个方法由 create/update 的外层 @Transactional 包围，secret 与业务配置原子提交。
+     */
+    private Map<String, Object> buildProtectedConfig(
+            String providerType,
+            Map<String, Object> ordinaryInput,
+            Map<String, SecretFieldUpdate> credentialUpdates,
+            Map<String, Object> existingPersisted,
+            boolean creating,
+            boolean providerChanged) {
+        validateProviderType(providerType);
+        StorageCredentialPolicy.ProviderSchema schema = storageCredentialPolicy.schema(providerType);
+        Map<String, Object> result = new LinkedHashMap<>(
+                storageCredentialPolicy.validateOrdinaryConfig(providerType, ordinaryInput));
+
+        Map<String, SecretFieldUpdate> updates =
+                credentialUpdates != null ? credentialUpdates : Map.of();
+        for (String field : updates.keySet()) {
+            storageCredentialPolicy.validateCredentialField(providerType, field);
         }
+
+        Map<String, Object> credentialBase = providerChanged ? Map.of() : existingPersisted;
+        for (String field : schema.sensitiveFields()) {
+            SecretFieldUpdate update = updates.get(field);
+
+            if (creating || providerChanged) {
+                if (update == null) {
+                    if (schema.requiredCredentials().contains(field)) {
+                        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                                "创建或切换该存储类型时缺少必需凭据");
+                    }
+                    continue;
+                }
+                if (update.action() == SecretUpdateAction.KEEP) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            creating ? "创建存储节点时不能使用 KEEP"
+                                    : "切换存储类型时不能保留旧类型凭据");
+                }
+            } else if (update == null) {
+                update = SecretFieldUpdate.keep();
+            }
+
+            Map<String, Object> protectedValue =
+                    secretConfigWriteService.protectForUpdate(credentialBase.get(field), update);
+            if (protectedValue != null) {
+                result.put(field, protectedValue);
+            }
+        }
+
+        for (String required : schema.requiredCredentials()) {
+            if (!storageCredentialPolicy.credentialConfigured(
+                    providerType, required, result.get(required))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "该存储类型缺少必需凭据");
+            }
+        }
+
+        return result;
     }
 
     /**
@@ -451,32 +523,17 @@ public class StorageService {
      * LOCAL: 无必填字段
      */
     private void validateConnectionConfig(String providerType, Map<String, Object> config) {
-        if (config == null) config = Map.of();
-        String pt = providerType != null ? providerType.toUpperCase(Locale.ROOT) : "";
-
-        switch (pt) {
-            case "S3", "MINIO" -> {
-                String bucket = (String) config.get("bucket");
-                if (bucket == null || bucket.isBlank()) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                            "S3/MinIO connectionConfig requires 'bucket'");
-                }
-            }
-            case "WEBDAV" -> {
-                String url = (String) config.get("url");
-                if (url == null || url.isBlank()) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                            "WebDAV connectionConfig requires 'url'");
-                }
-            }
-            default -> { /* LOCAL or unknown: no required fields */ }
-        }
+        var values=config==null?Map.<String,Object>of():config;
+        var ordinary=storageCredentialPolicy.publicConfig(providerType,values);var configured=new HashSet<String>();
+        for(String key:storageCredentialPolicy.schema(providerType).sensitiveFields())if(storageCredentialPolicy.credentialConfigured(providerType,key,values.get(key)))configured.add(key);
+        try{storageCredentialPolicy.validateConfiguration(providerType,ordinary,configured);}
+        catch(IllegalArgumentException invalid){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,invalid.getMessage());}
     }
 
     private String serializeJson(Object value) {
         if (value == null) return null;
         if (value instanceof String s) return s;
         try { return objectMapper.writeValueAsString(value); }
-        catch (Exception e) { log.warn("Failed to serialize value to JSON: {}", e.getMessage()); return "{}"; }
+        catch (Exception e) { throw new IllegalArgumentException("存储连接配置无法安全序列化"); }
     }
 }

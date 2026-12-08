@@ -1,15 +1,9 @@
 package com.unifiedmedia.cms.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.unifiedmedia.cms.pipeline.loaders.BookDetailLoader;
-import com.unifiedmedia.cms.pipeline.nodes.io.ArchiveNode;
-import com.unifiedmedia.cms.pipeline.nodes.scraper.DoubanScraperNode;
-import com.unifiedmedia.cms.plugin.NodeRegistry;
 import com.unifiedmedia.cms.plugin.Pf4jPluginManager;
-import com.unifiedmedia.cms.plugin.PluginController;
 import com.unifiedmedia.cms.plugin.PluginWatcherService;
+import com.unifiedmedia.cms.plugin.PluginReloadCoordinator;
 import com.unifiedmedia.cms.plugin.SearchProviderRegistry;
-import com.unifiedmedia.cms.repository.BookDetailRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,7 +13,7 @@ import java.nio.file.Path;
 @Configuration
 public class PipelineAutoConfiguration {
 
-    @Value("${cms.plugin.dir:./plugins}")
+    @Value("${cms.plugin.dir:${cms.project-root}/plugins}")
     private String pluginDirPath;
 
     private boolean isDevMode() {
@@ -29,7 +23,7 @@ public class PipelineAutoConfiguration {
     private Path resolvePluginDir() {
         Path dir;
         if (isDevMode()) {
-            dir = Path.of(System.getProperty("user.dir"), "..", "plugins").toAbsolutePath().normalize();
+            dir = ProjectDataRoot.resolveProjectRoot().resolve("plugins").toAbsolutePath().normalize();
         } else {
             dir = Path.of(pluginDirPath).toAbsolutePath().normalize();
         }
@@ -39,42 +33,33 @@ public class PipelineAutoConfiguration {
         return dir;
     }
 
-    // ── Registry ──
-    @Bean
-    public NodeRegistry nodeRegistry() { return new NodeRegistry(); }
-
     @Bean
     public SearchProviderRegistry searchProviderRegistry() { return new SearchProviderRegistry(); }
 
 
-    // ── Loaders ──
-    @Bean
-    public BookDetailLoader bookDetailLoader(BookDetailRepository repo) { return new BookDetailLoader(repo); }
-
     // ── PF4J Plugin Manager ──
     @Bean
-    public Pf4jPluginManager pf4jPluginManager(NodeRegistry registry, SearchProviderRegistry searchProviderRegistry) {
-        Pf4jPluginManager pm = new Pf4jPluginManager(resolvePluginDir(), registry);
+    public Pf4jPluginManager pf4jPluginManager(SearchProviderRegistry searchProviderRegistry,
+            com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache metadataCache,
+            com.unifiedmedia.cms.plugin.WebSearchProviderRegistry webSearchProviders,
+            com.unifiedmedia.cms.ai.AiCapabilityService aiCapabilities,com.unifiedmedia.cms.ai.AiMetadataMemoService aiMemos,
+            com.unifiedmedia.cms.plugin.WebSearchCapabilityService searchCapabilities,
+            com.unifiedmedia.cms.pipeline.storage.StorageProviderRegistry storageProviders) {
+        Pf4jPluginManager pm = new Pf4jPluginManager(resolvePluginDir());
         pm.setSearchProviderRegistry(searchProviderRegistry);
+        pm.setStorageProviders(storageProviders);
+        pm.setWebSearchProviderRegistry(webSearchProviders);
+        pm.setMetadataLookupCache(metadataCache);
+        pm.setAiCapabilities(aiCapabilities::forConsumer);
+        pm.setAiMetadataMemos(aiMemos::forConsumer);
+        pm.setSearchCapabilities(searchCapabilities::forConsumer);
         pm.loadAllPlugins();
         return pm;
     }
 
     @Bean
-    public PluginWatcherService pluginWatcherService(Pf4jPluginManager pm) throws Exception {
-        return new PluginWatcherService(pm, resolvePluginDir());
+    public PluginWatcherService pluginWatcherService(PluginReloadCoordinator reloadCoordinator) throws Exception {
+        return new PluginWatcherService(reloadCoordinator, resolvePluginDir());
     }
 
-    @Bean
-    public PluginController pluginController(NodeRegistry registry, Pf4jPluginManager pm) {
-        return new PluginController(registry, pm);
-    }
-
-    // ── Built-in Nodes ──
-    @Bean public ArchiveNode archiveNode(NodeRegistry r) {
-        var n = new ArchiveNode(); r.registerBuiltIn(n); return n; }
-    @Bean public DoubanScraperNode doubanScraperNode(NodeRegistry r) {
-        var n = new DoubanScraperNode(); r.registerBuiltIn(n); return n; }
-    // LlmAnalyzerNode 已迁移至 plugins/llm-analyzer 插件（BookTextAnalyzerNode）
-    // 其余节点已迁移至插件 JAR，由 PF4J 加载
 }

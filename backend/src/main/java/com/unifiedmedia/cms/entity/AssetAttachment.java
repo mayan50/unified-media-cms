@@ -15,6 +15,8 @@ import lombok.experimental.SuperBuilder;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AssetAttachment extends BaseEntity {
+    @Column(name = "content_hash", length = 64)
+    private String contentHash;
 
     /**
      * 所属资产。
@@ -43,9 +45,9 @@ public class AssetAttachment extends BaseEntity {
     private String fileName;
 
     /**
-     * 在目标节点 basePath 下的相对路径（含文件名）。
+     * 明确资源地址：LOCAL 绝对路径、WEBDAV 服务入口内路径、S3 完整对象 key。
      */
-    @Column(name = "relative_path", nullable = false, length = 1024)
+    @Column(name = "relative_path", nullable = false, columnDefinition = "text")
     private String relativePath;
 
     /**
@@ -60,6 +62,21 @@ public class AssetAttachment extends BaseEntity {
      */
     @Column(name = "mime_type", length = 128)
     private String mimeType;
+
+    /** Explicit provenance, never inferred from filename or sandbox scheme. */
+    @Column(name = "generated_cover", nullable = false)
+    @Builder.Default
+    private Boolean generatedCover = false;
+
+    @Column(name="generated_cover_layout",length=64)
+    private String generatedCoverLayout;
+    @Column(name="generated_cover_palette",length=64)
+    private String generatedCoverPalette;
+    @Column(name="generated_cover_background_id")
+    private java.util.UUID generatedCoverBackgroundId;
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name="generated_cover_recipe",columnDefinition="jsonb")
+    private com.unifiedmedia.cms.pipeline.spi.GeneratedImageRecipe generatedCoverRecipe;
 
     /**
      * 物理文件大小（字节）。

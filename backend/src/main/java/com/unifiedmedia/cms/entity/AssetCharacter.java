@@ -8,9 +8,7 @@ import lombok.experimental.SuperBuilder;
 import java.util.UUID;
 
 @Entity
-@Table(name = "asset_characters", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"asset_id", "character_name", "character_type"})
-})
+@Table(name = "asset_characters")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @SuperBuilder
@@ -20,6 +18,7 @@ public class AssetCharacter extends BaseEntity {
 
     @Column(name = "asset_id", nullable = false)
     private UUID assetId;
+    @Column(name="content_version_id") private UUID contentVersionId;
 
     @Column(name = "character_name", nullable = false, length = 255)
     private String characterName;

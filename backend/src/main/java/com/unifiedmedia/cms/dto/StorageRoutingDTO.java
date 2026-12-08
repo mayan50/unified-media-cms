@@ -14,22 +14,25 @@ import java.util.UUID;
 @Builder
 public class StorageRoutingDTO {
     private UUID id;
+    private UUID libraryId;
     private String mediaCategory;
     private String attachmentRole;
     private UUID primaryNodeId;
     private String primaryNodeName;
     private String pathTemplate;
+    private String outputDirectory;
     private int priority;
 
     public static StorageRoutingDTO fromEntity(StorageRouting routing) {
         StorageNodeRef nodeRef = resolveNodeRef(routing);
         return StorageRoutingDTO.builder()
-                .id(routing.getId())
+                .id(routing.getId()).libraryId(routing.getLibraryId())
                 .mediaCategory(routing.getMediaCategory())
                 .attachmentRole(routing.getAttachmentRole())
                 .primaryNodeId(nodeRef.id)
                 .primaryNodeName(nodeRef.name)
                 .pathTemplate(routing.getPathTemplate())
+                .outputDirectory(routing.getOutputDirectory())
                 .priority(routing.getPriority())
                 .build();
     }

@@ -14,10 +14,17 @@ import java.math.BigDecimal;
 import java.util.*;
 
 @Extension
-public class JjwxcSearchProvider implements ScraperSearchProvider {
+public class JjwxcSearchProvider implements ScraperSearchProvider, com.unifiedmedia.cms.pipeline.spi.MetadataCacheAware {
+    @Override public CookieStatus checkCookie(byte[] cookie) {
+        return new com.unifiedmedia.cms.pipeline.nodes.scraper.jjwxc.client.JjwxcCookieProbe().check(cookie);
+    }
+    private volatile com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache metadataCache = com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache.none();
+    @Override public void setMetadataLookupCache(com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache cache) { metadataCache = java.util.Objects.requireNonNull(cache); }
 
     /** 搜索阶段最多获取详情的结果数（避免过多请求） */
     private static final int MAX_DETAIL_FETCH = 5;
+    /** ★ D-4 修复：搜索 API 返回给前端的最大候选数 */
+    private static final int MAX_SEARCH_RESULTS = 15;
 
     @Override
     public String getSource() {
@@ -44,16 +51,45 @@ public class JjwxcSearchProvider implements ScraperSearchProvider {
 
     @Override
     public List<ScraperSearchResult> search(ScraperSearchRequest request) {
+        return search(request, null);
+    }
+
+    @Override public String getConfigurationNodeTypeId() { return "JjwxcScraperNode"; }
+
+    @Override public void checkConnectivity(byte[] cookie) {
+        try (JjwxcHttpClient client = createHttpClient(cookie)) {
+            new JjwxcSearchClient(client).checkConnectivity();
+        }
+    }
+
+    @Override
+    public List<ScraperSearchResult> search(ScraperSearchRequest request, byte[] cookie) {
+        String explicitId = request.getExternalId();
         String title = request.getTitle() != null ? request.getTitle() : request.getQuery();
         String author = request.getAuthor();
 
-        if (title == null || title.isBlank()) return List.of();
+        if ((explicitId == null || explicitId.isBlank()) && (title == null || title.isBlank())) return List.of();
 
-        JjwxcHttpClient httpClient = new JjwxcHttpClient();
-        JjwxcSearchClient searchClient = new JjwxcSearchClient(httpClient);
-        JjwxcDetailClient detailClient = new JjwxcDetailClient(httpClient);
+        try (JjwxcHttpClient httpClient = createHttpClient(cookie)) {
+            return searchWithClient(title, author, explicitId, httpClient);
+        }
+    }
 
-        List<ScrapeCandidate> candidates = searchClient.search(title, author);
+    JjwxcHttpClient createHttpClient(byte[] cookie) { return new JjwxcHttpClient(cookie); }
+
+    private List<ScraperSearchResult> searchWithClient(
+            String title, String author, String explicitId, JjwxcHttpClient httpClient) {
+        JjwxcSearchClient searchClient = new JjwxcSearchClient(httpClient, metadataCache);
+        JjwxcDetailClient detailClient = new JjwxcDetailClient(httpClient, metadataCache);
+
+        List<ScrapeCandidate> candidates = (explicitId != null && !explicitId.isBlank())
+                ? List.of(new ScrapeCandidate("jjwxc", explicitId.strip(), null, null, null, List.of(), List.of(), Map.of()))
+                : searchClient.search(title, author);
+
+        // ★ D-4 修复：限制返回给前端的候选数（精确匹配优先排序后截断）
+        if (candidates.size() > MAX_SEARCH_RESULTS) {
+            candidates = candidates.subList(0, MAX_SEARCH_RESULTS);
+        }
 
         // 精确匹配优先排序后，只对前 MAX_DETAIL_FETCH 个结果获取详情
         List<ScraperSearchResult> results = new ArrayList<>();
@@ -85,13 +121,14 @@ public class JjwxcSearchProvider implements ScraperSearchProvider {
             MergedDetail detail = detailResult.getDetail();
 
             // ── AssetDraft ──
+            // 用户确认的搜索结果用 Lock 赋值，防止后续管线节点覆盖
             AssetDraft assetDraft = new AssetDraft();
-            assetDraft.setTitle(enriched.title());
-            assetDraft.setSummary(enriched.summary());
-            assetDraft.setCoverUrl(enriched.coverUrl());
+            assetDraft.setTitleLock(enriched.title());
+            assetDraft.setSummaryLock(enriched.summary());
+            assetDraft.setCoverUrlLock(enriched.coverUrl());
             // 一句话简介 → tagline
             if (detail.getOneLineSummary() != null) {
-                assetDraft.setTagline(detail.getOneLineSummary());
+                assetDraft.setTaglineLock(detail.getOneLineSummary());
             }
             if (enriched.authors() != null) {
                 for (String a : enriched.authors()) {
@@ -146,7 +183,7 @@ public class JjwxcSearchProvider implements ScraperSearchProvider {
                 try {
                     int year = Integer.parseInt(detail.getPublishDate().substring(0, 4));
                     if (year >= 1900 && year <= 2100) {
-                        assetDraft.setPublishYear(year);
+                        assetDraft.setPublishYearLock(year);
                     }
                 } catch (NumberFormatException ignored) {}
             }
@@ -157,31 +194,34 @@ public class JjwxcSearchProvider implements ScraperSearchProvider {
                 assetDraft.addExternalId("jjwxc", enriched.externalId(), pcUrl);
             }
 
-            // ── BookDetailDraft ──
+            // ── BookDetailDraft — 用户确认数据用 Lock 赋值 ──
             BookDetailDraft detailDraft = new BookDetailDraft();
             if (detail.getCompletionStatus() != null) {
-                detailDraft.setCompletionStatus(detail.getCompletionStatus());
+                detailDraft.setCompletionStatusLock(detail.getCompletionStatus());
             }
             if (detail.getWordCount() != null) {
-                detailDraft.setWordCount(detail.getWordCount());
+                detailDraft.setWordCountLock(detail.getWordCount());
             }
             if (detail.getRating() != null) {
-                detailDraft.setRating(BigDecimal.valueOf(detail.getRating()));
+                detailDraft.setRatingLock(BigDecimal.valueOf(detail.getRating()));
             }
             if (detail.getPublishDate() != null) {
-                detailDraft.setPublishedDate(detail.getPublishDate());
+                detailDraft.setPublishedDateLock(detail.getPublishDate());
             }
             if (detail.getSeriesName() != null) {
-                detailDraft.setSeriesName(detail.getSeriesName());
+                detailDraft.setSeriesNameLock(detail.getSeriesName());
             }
-            detailDraft.setPublisher("晋江文学城");
-            detailDraft.setLanguage("zh-CN");
+            detailDraft.setPublisherLock("晋江文学城");
+            detailDraft.setLanguageLock("zh-CN");
 
             // 源站特色字段 → extraData
             Map<String, Object> extraData = new LinkedHashMap<>();
             if (detail.getSigningStatus() != null) extraData.put("signingStatus", detail.getSigningStatus());
             if (detail.getPerspective() != null) extraData.put("perspective", detail.getPerspective());
             if (detail.getTheme() != null) extraData.put("theme", detail.getTheme());
+            var authorProfile=com.unifiedmedia.cms.pipeline.nodes.scraper.jjwxc.client.JjwxcAuthorClient.reference(
+                    com.unifiedmedia.cms.pipeline.nodes.scraper.jjwxc.client.JjwxcAuthorClient.singleAuthor(enriched.authors()),detail.getExtra().get("authorId"));
+            if(!authorProfile.isEmpty())extraData.put("authorProfiles",List.of(authorProfile));
             if (!extraData.isEmpty()) {
                 detailDraft.setExtraData(extraData);
             }
@@ -189,14 +229,16 @@ public class JjwxcSearchProvider implements ScraperSearchProvider {
             // ── 构建 ScraperSearchResult ──
             String externalUrl = "https://www.jjwxc.net/onebook.php?novelid=" + enriched.externalId();
 
-            results.add(new ScraperSearchResult(
+            var result=new ScraperSearchResult(
                     "jjwxc",
                     enriched.externalId(),
                     externalUrl,
                     assetDraft,
                     detailDraft,
                     enriched.extraData()
-            ));
+            );
+            result.setWarnings(detailResult.getWarnings());
+            results.add(result);
             fetched++;
         }
         return results;

@@ -49,7 +49,12 @@ public class MergedDetail {
         private final String date;
         private final String avatarUrl;
 
-        public ReviewItem(String nickname, int score, String comment, String date, String avatarUrl) {
+        @com.fasterxml.jackson.annotation.JsonCreator
+        public ReviewItem(@com.fasterxml.jackson.annotation.JsonProperty("nickname") String nickname,
+                          @com.fasterxml.jackson.annotation.JsonProperty("score") int score,
+                          @com.fasterxml.jackson.annotation.JsonProperty("comment") String comment,
+                          @com.fasterxml.jackson.annotation.JsonProperty("date") String date,
+                          @com.fasterxml.jackson.annotation.JsonProperty("avatarUrl") String avatarUrl) {
             this.nickname = nickname;
             this.score = score;
             this.comment = comment;

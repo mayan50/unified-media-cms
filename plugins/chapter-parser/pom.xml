@@ -10,5 +10,16 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
     <artifactId>chapter-parser</artifactId>
+    <!-- 与 plugin.properties 及已发布的章节解析 1.0.1 对齐（主宿主已加载 1.0.1） -->
+    <version>1.0.1</version>
     <packaging>jar</packaging>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.10.2</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
 </project>

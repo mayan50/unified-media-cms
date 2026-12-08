@@ -1,0 +1,71 @@
+import { test, expect } from '@playwright/test'
+import { readFile, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+// scripts/cache-pages-e2e.sh：一次性 PG + 真实生产缓存接口生成的合成副本。
+// 不模拟业务 API，不写索引，不依赖外部 WebDAV/S3 服务。
+test.describe.configure({ mode: 'serial' })
+test.beforeEach(async ({ page }) => {
+  // 只隔离字体外网请求，不拦截任何业务 API。
+  await page.route('https://fonts.googleapis.com/**', route => route.abort())
+  await page.route('https://fonts.gstatic.com/**', route => route.abort())
+})
+test.afterEach(async({page})=>{await page.unrouteAll({behavior:'ignoreErrors'});await page.close()})
+test('真实设置保存、刷新和数据库 GET 回读', async ({ page, request }) => {
+  await page.goto('/settings/cache', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('file-cache-capacity').locator('input')).toHaveValue('1024')
+  await page.getByTestId('file-cache-capacity').locator('input').fill('512')
+  await page.getByTestId('file-cache-weekly').locator('input').uncheck()
+  await page.getByRole('button', { name: '保存缓存设置' }).click()
+  await expect(page.getByText('缓存设置已保存')).toBeVisible()
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(page.getByTestId('file-cache-capacity').locator('input')).toHaveValue('512')
+  await expect(page.getByRole('button', { name: '保存缓存设置' })).toBeDisabled()
+  expect(await (await request.get('/api/settings/cache/files')).json()).toEqual({ enabled: true, maxBytes: 536870912, weeklyCleanupEnabled: false })
+  await page.screenshot({ path: 'test-results/cache-real-settings.png', fullPage: true })
+})
+test('真实缓存列表与单项、批量清理', async ({ page, request }) => {
+  await page.goto('/cache', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('青山.txt', { exact: true })).toBeVisible()
+  const before = await (await request.get('/api/cache/files')).json()
+  expect(before.total).toBe(5)
+  expect(JSON.stringify(before)).not.toMatch(/cacheKey|contentHash|\.tmp|resources\/|待恢复/)
+  await expect.poll(() => page.locator('.app-main').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('0px')
+  await expect(page.getByRole('button', { name: '清理全部缓存' })).toBeEnabled()
+  await page.screenshot({ path: 'test-results/cache-real-management.png', fullPage: true })
+  await page.getByRole('button', { name: '清理 青山.txt', exact: true }).click()
+  await page.getByTestId('cache-clear-dialog').getByRole('button', { name: '确认清理', exact: true }).click()
+  await expect(page.getByText('青山.txt', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('cache-cleanup-feedback')).toContainText('已删除 1 项')
+  await page.getByRole('checkbox', { name: '选择 远行.txt', exact: true }).check()
+  await page.getByRole('checkbox', { name: '选择 夜航.txt', exact: true }).check()
+  await page.getByRole('button', { name: '清理所选' }).click()
+  await page.getByTestId('cache-clear-dialog').getByRole('button', { name: '确认清理', exact: true }).click()
+  await expect(page.getByTestId('cache-cleanup-feedback')).toContainText('已删除 2 项')
+  await expect(page.getByText('远行.txt', { exact: true })).toHaveCount(0)
+  expect((await (await request.get('/api/cache/files')).json()).total).toBe(2)
+})
+test('真实全部清理跨筛选，原文件、最终产物和恢复工作空间保留', async ({ page, request }) => {
+  const root = process.env.CACHE_TEST_ROOT
+  if (!root) throw new Error('只可通过隔离验收脚本执行')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/cache?q=春雨', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('匹配 1 项')).toBeVisible()
+  await expect.poll(() => page.locator('.app-main').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('0px')
+  expect(await page.locator('.records-panel').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(330)
+  await page.screenshot({ path: 'test-results/cache-real-mobile.png', fullPage: true })
+  await page.getByRole('button', { name: '清理全部缓存' }).click()
+  await page.getByTestId('cache-clear-dialog').getByRole('button', { name: '确认清理', exact: true }).click()
+  await expect(page.getByTestId('cache-cleanup-feedback')).toContainText('已删除 2 项')
+  expect((await (await request.get('/api/cache/files')).json()).total).toBe(0)
+  expect(await readFile(join(root, 'resources/未登记原文件.txt'), 'utf8')).toBe('original-sentinel')
+  expect(await readFile(join(root, '正式产物.epub'), 'utf8')).toBe('published-sentinel')
+  const workspace = await readdir(join(root, 'resources/workspaces'), { recursive: true })
+  expect(workspace.some(name => name.endsWith('待恢复.epub'))).toBe(true)
+  await page.goto('/settings/cache', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: '清理全部缓存' }).click()
+  await page.getByTestId('cache-clear-dialog').getByRole('button', { name: '确认清理', exact: true }).click()
+  await expect(page.getByTestId('cache-cleanup-feedback')).toContainText('已删除 0 项')
+})
+import {installButtonAuditCapture} from './support/button-audit-capture'
+installButtonAuditCapture()

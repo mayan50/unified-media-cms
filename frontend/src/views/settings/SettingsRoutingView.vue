@@ -1,286 +1,252 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { getStorageRoutings, createStorageRouting, updateStorageRouting, deleteStorageRouting, getStorageNodes } from '../../api/endpoints'
+import { getStorageRoutings, createStorageRouting, updateStorageRouting, deleteStorageRouting } from '../../api/endpoints'
+import { listLibraries, type MediaLibrary } from '../../api/resourceLibraries'
+import type { StorageRouting } from '../../api/types'
+import api from '../../api/index'
 import { useToast } from '../../composables/useToast'
-import { mediaCategoryOptionsWithAll, attachmentRoleOptionsWithAll, getAttachmentRoleColor } from '@/constants/media'
-import { computed } from 'vue'
-import type { StorageRouting, StorageNode } from '../../api/types'
-
-const { t } = useI18n()
-
-const { toast } = useToast()
-const routings = ref<StorageRouting[]>([])
-const nodes = ref<StorageNode[]>([])
-const loading = ref(false)
-const viewMode = ref<'card' | 'table'>('card')
-const dialogVisible = ref(false)
-const confirmVisible = ref(false)
-const confirmId = ref('')
-const editId = ref<string | null>(null)
-const form = ref({
-  mediaCategory: 'ALL', attachmentRole: 'ALL',
-  pathTemplate: '{{material.role}}/{{material.fileName}}', priority: 0, primaryNodeId: ''
-})
-
-onMounted(() => { fetchRoutings(); fetchNodes() })
-
-async function fetchRoutings() {
-  loading.value = true
-  try { const { data } = await getStorageRoutings(); routings.value = data } finally { loading.value = false }
-}
-async function fetchNodes() {
-  try { const { data } = await getStorageNodes(); nodes.value = data } catch { /* */ }
-}
-
-function openNew() {
-  editId.value = null
-  form.value = { mediaCategory: 'ALL', attachmentRole: 'ALL', pathTemplate: '{{material.role}}/{{material.fileName}}', priority: 0, primaryNodeId: nodes.value[0]?.id || '' }
-  dialogVisible.value = true
-}
-function openEdit(r: StorageRouting) {
-  editId.value = r.id
-  form.value = {
-    mediaCategory: r.mediaCategory, attachmentRole: r.attachmentRole,
-    pathTemplate: r.pathTemplate, priority: r.priority,
-    primaryNodeId: r.primaryNodeId || ''
-  }
-  dialogVisible.value = true
-}
-
-async function save() {
-  const payload = {
-    mediaCategory: form.value.mediaCategory,
-    attachmentRole: form.value.attachmentRole,
-    pathTemplate: form.value.pathTemplate,
-    priority: form.value.priority,
-    primaryNodeId: form.value.primaryNodeId
-  }
+import { extractApiError } from '../../utils/apiError'
+import RoutingVariableHelp from '../../components/settings/RoutingVariableHelp.vue'
+import RoutingTemplateEditor from '../../components/settings/RoutingTemplateEditor.vue'
+import RoutingTemplateAssistant from '../../components/settings/RoutingTemplateAssistant.vue'
+import SettingsSection from '../../components/settings/SettingsSection.vue'
+import { useDictStore } from '../../stores/dict'
+const {t}=useI18n();const {toast}=useToast();const dict=useDictStore()
+const rules=ref<StorageRouting[]>([]), libraries=ref<MediaLibrary[]>([])
+const view=ref<'card'|'list'>('card')
+const loading=ref(true), saving=ref(false), error=ref(''), dialog=ref(false), help=ref(false)
+const rulePreviews=ref<Record<string,string>>({})
+const editId=ref<string|null>(null), preview=ref(''), previewError=ref(''), previewBusy=ref(false)
+const previewRevision = ref(0), saveError = ref('')
+const sampleLibrary=ref<string|null>(null), sampleRevision=ref(0)
+const sample=ref<{relativePath:string;template:string}|null>(null), sampleError=ref('')
+const sampleTitle=computed(()=>t('routingRules.sampleBookTitle'))
+const sampleAuthor=computed(()=>t('routingRules.sampleBookAuthor'))
+const variables=ref<{name:string;scope:string;type:string}[]>([])
+const form=ref({libraryId:null as string|null,mediaCategory:'ALL',pathTemplate:'{{asset.title}}/{{material.fileName}}',priority:0})
+const scopes=computed(()=>[{title:t('routingRules.global'),value:null},...libraries.value.map(l=>({title:l.name,value:l.id}))])
+const effective=computed(()=>({global:rules.value.filter(rule=>!rule.libraryId).length,library:rules.value.filter(rule=>!!rule.libraryId).length}))
+const types=computed(()=>[{title:t('common.all'),value:'ALL'},...dict.getOptions('MediaCategory').filter(i=>['BOOK','COMIC','VIDEO','MUSIC','AUDIO','IMAGE'].includes(i.value)).map(i=>({title:i.label,value:i.value}))])
+const duplicateRule=computed(()=>rules.value.find(r=>r.id!==editId.value&&(r.libraryId??null)===form.value.libraryId&&r.mediaCategory===form.value.mediaCategory&&r.attachmentRole==='ALL'))
+const examples=[
+ '{{asset.title}}/{{material.fileName}}',
+ '{% if asset.author %}{{asset.author}}/{% endif %}{{asset.title}}/{{material.fileName}}',
+ '{% if asset.series %}{{asset.series}}/{% endif %}{{asset.title}}/{{material.fileName}}',
+ '{% if asset.categories %}{{asset.categories | first}}/{% endif %}{{asset.title}}/{{material.fileName}}',
+ '{{asset.title}}/{% if comic.volume %}卷{{comic.volume}}/{% endif %}{{material.fileName}}',
+]
+function scopeName(id?:string|null){return id?libraries.value.find(l=>l.id===id)?.name??t('routingRules.unavailableLibrary'):t('routingRules.global')}
+function typeName(value:string){return types.value.find(v=>v.value===value)?.title??value}
+async function loadRulePreviews(list: StorageRouting[]) {
+ const entries = await Promise.all(list.map(async rule => {
   try {
-    if (editId.value) {
-      await updateStorageRouting(editId.value, payload)
-      toast.success(t('toast.updated'))
-    } else {
-      await createStorageRouting(payload)
-      toast.success(t('toast.created'))
-    }
-    dialogVisible.value = false; fetchRoutings()
-  } catch { toast.error(t('assetDetail.saveFailed')) }
+   const {data} = await api.post<{relativePath:string}>('/storage-routings/preview', {
+    pathTemplate: rule.pathTemplate,
+    mediaCategory: rule.mediaCategory === 'ALL' ? 'BOOK' : rule.mediaCategory,
+   })
+   return [rule.id, data.relativePath] as const
+  } catch { return [rule.id, ''] as const }
+ }))
+ rulePreviews.value = Object.fromEntries(entries.filter(([, v]) => Boolean(v)))
 }
-
-function askDelete(id: string) { confirmId.value = id; confirmVisible.value = true }
-async function doDelete() {
-  try { await deleteStorageRouting(confirmId.value); toast.success(t('toast.deleted')); fetchRoutings() } catch { toast.error(t('toast.deleteFailed')) }
-  confirmVisible.value = false
+async function load(){loading.value=true;error.value='';try{
+ const [r,l,v]=await Promise.all([getStorageRoutings(),listLibraries(),api.get<typeof variables.value>('/storage-routings/variables')]);rules.value=r.data;libraries.value=l.data;variables.value=v.data
+ if(sampleLibrary.value&&!libraries.value.some(library=>library.id===sampleLibrary.value))sampleLibrary.value=null
+ void loadRulePreviews(rules.value)
+}catch(e){error.value=extractApiError(e,t('settings.routingLoadFailed')).message}finally{loading.value=false}}
+onMounted(()=>{void dict.fetchAll();void load()})
+function open(rule?:StorageRouting){
+ editId.value=rule?.id??null
+ if(rule){
+  form.value={libraryId:rule.libraryId??null,mediaCategory:rule.mediaCategory??'ALL',pathTemplate:rule.pathTemplate??examples[0]!,priority:rule.priority??0}
+ }else{
+  const taken=(libId:string|null,cat:string)=>rules.value.some(r=>(r.libraryId??null)===libId&&r.mediaCategory===cat&&r.attachmentRole==='ALL')
+  let defaultLib:string|null=null, defaultCat='ALL'
+  if(taken(null,'ALL')){
+   const freeCat=types.value.find(item=>!taken(null,item.value))
+   if(freeCat){defaultCat=freeCat.value}
+   else{
+    const freeLib=libraries.value.find(lib=>!taken(lib.id,'ALL'))
+    if(freeLib){defaultLib=freeLib.id;defaultCat='ALL'}
+   }
+  }
+  form.value={libraryId:defaultLib,mediaCategory:defaultCat,pathTemplate:examples[0]!,priority:0}
+ }
+ preview.value='';previewError.value='';saveError.value='';dialog.value=true
 }
-
-const categoryOptions = computed(() => mediaCategoryOptionsWithAll())
-const roleOptions = computed(() => attachmentRoleOptionsWithAll())
-
-function catLabel(c: string) { return c === 'ALL' ? t('common.all') : c }
-function roleLabel(r: string) {
-  const m: Record<string, string> = { ALL: t('common.all'), COVER: t('settings.roleCover'), BACKDROP: t('settings.roleBackdrop'), THUMBNAIL: t('settings.roleThumbnail'), SUBTITLE: t('settings.roleSubtitle'), TRAILER: t('settings.roleTrailer'), ATTACHMENT: t('settings.roleAttachment'), SOURCE: t('settings.roleSource') }
-  return m[r] || r
-}
-function catColor(c: string) { return c === 'ALL' ? 'grey' : 'primary' }
-function roleColor(r: string) { return getAttachmentRoleColor(r) }
-
-function scoreHint(r: StorageRouting) {
-  const catScore = r.mediaCategory === 'ALL' ? 0 : 100
-  const roleScore = r.attachmentRole === 'ALL' ? 0 : 100
-  return `${catScore}+${roleScore}+${r.priority} = ${catScore + roleScore + r.priority}`
-}
+async function save(){if(saving.value)return;saving.value=true;saveError.value='';try{
+ const payload={...form.value,attachmentRole:'ALL'}
+ if(editId.value)await updateStorageRouting(editId.value,payload);else await createStorageRouting(payload)
+ dialog.value=false;await load();toast.success(t('toast.saved'))
+}catch(e){saveError.value=extractApiError(e,t('toast.saveFailed')).message}finally{saving.value=false}}
+async function remove(rule:StorageRouting){if(!await toast.confirm(t('dialog.confirmDelete'),t('settings.deleteRoutingConfirm')))return
+ try{await deleteStorageRouting(rule.id);await load()}catch(e){toast.error(extractApiError(e,t('toast.operationFailed')).message)}}
+watch([loading,error,sampleLibrary,sampleTitle,sampleAuthor,sampleRevision],async([busy,failure,libraryId,title,author],_,onCleanup)=>{
+  sample.value=null;sampleError.value=''
+  if(busy||failure)return
+  const controller=new AbortController()
+  onCleanup(()=>controller.abort())
+  try{
+    const {data}=await api.post<{relativePath:string;template:string}>('/storage-routings/preview',{
+      libraryId,mediaCategory:'BOOK',title,author,fileName:`${title}.txt`,
+    },{signal:controller.signal})
+    if(!controller.signal.aborted)sample.value=data
+  }catch(e){if(!controller.signal.aborted)sampleError.value=extractApiError(e,t('routingRules.sampleFailed')).message}
+})
+// Preview is pure, debounced, and bound to this editor generation. Stale replies cannot repaint a newer draft.
+watch(()=>[dialog.value,form.value.pathTemplate,form.value.mediaCategory,previewRevision.value],([opened],_,onCleanup)=>{
+ let current=true;const controller=new AbortController()
+ onCleanup(()=>{current=false;controller.abort();clearTimeout(timer)})
+ preview.value='';previewError.value='';previewBusy.value=!!opened
+ const timer=setTimeout(async()=>{
+  if(!opened)return
+  if(!form.value.pathTemplate.trim()){previewBusy.value=false;return}
+  try{const {data}=await api.post<{relativePath:string}>('/storage-routings/preview',{pathTemplate:form.value.pathTemplate,mediaCategory:form.value.mediaCategory==='ALL'?'BOOK':form.value.mediaCategory},{signal:controller.signal});if(current)preview.value=data.relativePath}
+  catch(e){if(current)previewError.value=extractApiError(e,t('routingRules.sampleFailed')).message}
+  finally{if(current)previewBusy.value=false}
+ },300)
+})
 </script>
 
 <template>
-  <div class="page-view">
-    <div class="page-toolbar">
-      <h3>{{ t('settings.routingRules') }}</h3>
-      <div class="page-toolbar-right">
-        <div class="view-toggle mr-3">
-          <v-btn icon="mdi-view-grid" size="small" :variant="viewMode === 'card' ? 'tonal' : 'plain'" :color="viewMode === 'card' ? 'primary' : undefined" @click="viewMode = 'card'" />
-          <v-btn icon="mdi-view-list" size="small" :variant="viewMode === 'table' ? 'tonal' : 'plain'" :color="viewMode === 'table' ? 'primary' : undefined" @click="viewMode = 'table'" />
-        </div>
-        <v-btn color="primary" size="small" prepend-icon="mdi-plus" @click="openNew">{{ t('settings.createRouting') }}</v-btn>
-      </div>
-    </div>
-
-    <v-progress-linear v-if="loading" indeterminate color="primary" />
-
-    <!-- Card View -->
-    <div v-if="viewMode === 'card'" class="page-cards">
-      <div v-for="r in routings" :key="r.id" class="page-card">
-        <div class="page-card-top">
-          <div>
-            <div class="page-card-name" style="display:flex;gap:6px;align-items:center">
-              <v-chip size="x-small" :color="catColor(r.mediaCategory)" variant="tonal">{{ catLabel(r.mediaCategory) }}</v-chip>
-              <v-chip size="x-small" :color="roleColor(r.attachmentRole)" variant="tonal">{{ roleLabel(r.attachmentRole) }}</v-chip>
-            </div>
-          </div>
-          <div class="page-card-actions">
-            <v-btn icon="mdi-pencil" size="x-small" variant="tonal" color="primary" @click="openEdit(r)" :title="t('common.edit')" />
-            <v-btn icon="mdi-delete" size="x-small" variant="tonal" color="error" @click="askDelete(r.id)" :title="t('common.delete')" />
-          </div>
-        </div>
-        <div class="rt-card-body">
-          <div class="rt-card-row">
-            <span class="rt-card-label">{{ t('settings.targetNode') }}</span>
-            <span class="rt-card-value">{{ r.primaryNodeName || '-' }}</span>
-          </div>
-          <div class="rt-card-row">
-            <span class="rt-card-label">{{ t('settings.pathTemplate') }}</span>
-            <code class="rt-card-code">{{ r.pathTemplate }}</code>
-          </div>
-          <div class="rt-card-row">
-            <span class="rt-card-label">{{ t('settings.weightScore') }}</span>
-            <span class="rt-card-value">{{ scoreHint(r) }}</span>
-          </div>
-        </div>
-      </div>
-      <div v-if="!routings.length && !loading" class="text-caption text-disabled text-center py-8" style="grid-column:1/-1">{{ t('settings.noRoutingRules') }}</div>
-    </div>
-
-    <!-- Table View -->
-    <div v-else class="page-body">
-      <div class="page-table-wrap">
-        <v-table density="compact" hover>
-          <thead>
-            <tr>
-              <th>{{ t('assetDetail.category') }}</th>
-              <th>{{ t('settings.attachmentRole') }}</th>
-              <th>{{ t('settings.targetNode') }}</th>
-              <th>{{ t('settings.pathTemplate') }}</th>
-              <th>{{ t('settings.priority') }}</th>
-              <th style="width:100px">{{ t('common.action') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="r in routings" :key="r.id">
-              <td><v-chip size="x-small" :color="catColor(r.mediaCategory)" variant="tonal">{{ catLabel(r.mediaCategory) }}</v-chip></td>
-              <td><v-chip size="x-small" :color="roleColor(r.attachmentRole)" variant="tonal">{{ roleLabel(r.attachmentRole) }}</v-chip></td>
-              <td>{{ r.primaryNodeName || '-' }}</td>
-              <td><code class="rt-table-code">{{ r.pathTemplate }}</code></td>
-              <td><span class="text-caption">{{ scoreHint(r) }}</span></td>
-              <td>
-                <v-btn icon="mdi-pencil" size="x-small" variant="plain" color="primary" @click="openEdit(r)" />
-                <v-btn icon="mdi-delete" size="x-small" variant="plain" color="error" @click="askDelete(r.id)" />
-              </td>
-            </tr>
-            <tr v-if="!routings.length && !loading"><td colspan="6" class="text-center text-disabled py-4">{{ t('settings.noRoutingRules') }}</td></tr>
-          </tbody>
-        </v-table>
-      </div>
-
-      <!-- 权重积分法说明 -->
-      <div class="rt-hint page-card mt-4">
-        <div class="rt-hint-title">
-          <v-icon icon="mdi-information-outline" size="18" color="primary" />
-          <span>{{ t('settings.weightScore') }}</span>
-        </div>
-        <div class="rt-hint-body">
-          <div class="rt-hint-row">{{ t('settings.weightExactMatch') }} Category → <strong>+100</strong>，ALL → <strong>+0</strong></div>
-          <div class="rt-hint-row">{{ t('settings.weightExactMatch') }} Role → <strong>+100</strong>，ALL → <strong>+0</strong></div>
-          <div class="rt-hint-row">{{ t('settings.configuredPriority') }} → <strong>+n</strong></div>
-          <div class="rt-hint-row mt-2">{{ t('settings.weightFinal') }}：<strong>{{ t('settings.weightExactMatch') }}(200+n)</strong> &gt; {{ t('settings.weightOneAll') }}(100+n) &gt; {{ t('settings.weightBothAll') }}(0+n)</div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Dialog -->
-    <v-dialog v-model="dialogVisible" max-width="560">
-      <v-card>
-        <v-card-title>{{ editId ? t('settings.editRouting') : t('settings.createRouting') }}</v-card-title>
-        <v-card-text>
-          <v-select v-model="form.mediaCategory" :label="t('settings.categories')" :items="categoryOptions" class="mb-3" />
-          <v-select v-model="form.attachmentRole" :label="t('settings.routing')" :items="roleOptions" class="mb-3" />
-          <v-select v-model="form.primaryNodeId" :label="t('settings.migrationTarget')" :items="nodes" item-title="name" item-value="id" class="mb-3" />
-          <v-text-field v-model="form.pathTemplate" :label="t('settings.pathTemplate')" class="mb-1" />
-          <div class="rt-template-hint">
-            <div class="rt-hint-title">
-              <v-icon icon="mdi-information-outline" size="14" color="primary" />
-              <span>{{ t('settings.pathTemplateSyntax') }}</span>
-            </div>
-            <div class="rt-hint-body">
-              <div class="rt-hint-section">{{ t('settings.availableVariables') }}</div>
-              <div class="rt-hint-row"><code>material.role</code> — {{ t('settings.varMaterialRole') }}</div>
-              <div class="rt-hint-row"><code>material.fileName</code> — {{ t('settings.varMaterialFileName') }}</div>
-              <div class="rt-hint-row"><code>material.ext</code> — {{ t('settings.varMaterialExt') }}</div>
-              <div class="rt-hint-row"><code>asset.title</code> — {{ t('settings.varAssetTitle') }}</div>
-              <div class="rt-hint-row"><code>asset.mediaType</code> — {{ t('settings.varAssetMediaType') }}</div>
-              <div class="rt-hint-row"><code>asset.id</code> — {{ t('settings.varAssetId') }}</div>
-              <div class="rt-hint-section mt-2">{{ t('settings.examples') }}</div>
-              <div class="rt-hint-row"><code v-pre>{{material.role}}/{{material.fileName}}</code></div>
-              <div class="rt-hint-row"><code v-pre>{{asset.title}}/{{material.role}}.{{material.ext}}</code></div>
-              <div class="rt-hint-row"><code v-pre>{% if asset.series %}{{asset.series}}/{% endif %}{{material.role}}/{{material.fileName}}</code></div>
-              <div class="rt-hint-more">
-                {{ t('settings.moreDocs') }}
-                <a href="https://pebbletemplates.io/" target="_blank" rel="noopener">{{ t('settings.pebbleDocs') }} ↗</a>
-              </div>
-            </div>
-          </div>
-          <v-text-field v-model.number="form.priority" :label="t('settings.priority')" type="number" :hint="t('settings.priorityHint')" persistent-hint class="mt-3" />
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="dialogVisible = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="primary" @click="save">{{ editId ? t('common.update') : t('common.create') }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <!-- Confirm Delete -->
-    <v-dialog v-model="confirmVisible" max-width="400" persistent>
-      <v-card>
-        <v-card-title>{{ t('dialog.confirmDelete') }}</v-card-title>
-        <v-card-text>{{ t('settings.deleteRoutingConfirm') }}</v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="confirmVisible = false">{{ t('common.cancel') }}</v-btn>
-          <v-btn color="error" @click="doDelete">{{ t('common.delete') }}</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+ <div class="page-view routing-settings">
+  <header class="page-toolbar page-heading">
+   <div><h1>{{t('routingRules.title')}}</h1><p class="page-heading-description">{{t('routingRules.subtitle')}}</p></div>
+   <div class="page-toolbar-right"><v-btn variant="text" append-icon="mdi-arrow-top-right" to="/settings/organizer" data-testid="routing-open-organizer">{{t('routingRules.openOrganizer')}}</v-btn><v-btn variant="text" append-icon="mdi-arrow-top-right" to="/settings/resource-libraries" data-testid="routing-open-libraries">{{t('routingRules.openLibraries')}}</v-btn><v-btn-toggle v-model="view" mandatory density="compact" variant="outlined"><v-btn value="card" icon="mdi-view-grid-outline" :aria-label="t('resourceLibraries.cardView')" /><v-btn value="list" icon="mdi-view-list-outline" :aria-label="t('resourceLibraries.listView')" /></v-btn-toggle><v-btn variant="text" prepend-icon="mdi-help-circle-outline" @click="help=true" data-testid="routing-help">{{t('routingRules.help')}}</v-btn><v-btn color="primary" prepend-icon="mdi-plus" @click="open()" data-testid="routing-new">{{t('routingRules.new')}}</v-btn></div>
+  </header>
+  <div class="page-body routing-body">
+  <div v-if="!loading&&!error" class="routing-summary-bar">
+   <p class="routing-effective" data-testid="routing-effective">
+     <strong>{{t('routingRules.effective')}}</strong>
+     <span v-if="rules.length">{{t('routingRules.effectiveCounts',{global:effective.global,library:effective.library})}}</span>
+     <span v-else>{{t('routingRules.effectiveEmpty')}}</span>
+   </p>
+   <span class="routing-inheritance-note">{{t('routingRules.inheritance')}}</span>
   </div>
+  <v-alert v-if="error" type="error" density="compact" data-test="routing-load-error">{{error}}<v-btn variant="text" @click="load">{{t('common.retry')}}</v-btn></v-alert>
+  <v-progress-linear v-if="loading" indeterminate />
+  <SettingsSection v-if="!loading&&!error" :title="t('routingRules.sampleTitle')" class="routing-sample" data-testid="routing-sample">
+   <div class="routing-sample-row">
+    <v-select v-model="sampleLibrary" :items="scopes" :label="t('routingRules.scope')" hide-details density="compact" variant="outlined" class="routing-sample-select" data-testid="routing-sample-scope" />
+    <div class="routing-sample-output" aria-live="polite" :aria-busy="!sample&&!sampleError">
+     <div v-if="sample" class="sample-path">
+      <code data-testid="routing-sample-path">{{sample.relativePath}}</code>
+      <code v-if="sample.template" class="sample-template" :aria-label="t('routingRules.template')">{{sample.template}}</code>
+     </div>
+     <p v-else-if="sampleError" class="sample-status">{{sampleError}} <v-btn variant="text" size="small" @click="sampleRevision++">{{t('common.retry')}}</v-btn></p>
+     <p v-else class="sample-status">{{t('common.loading')}}</p>
+    </div>
+   </div>
+  </SettingsSection>
+  <v-table v-if="view==='list'" class="routing-table"><thead><tr><th>{{t('assetDetail.mediaType')}}</th><th>{{t('routingRules.scope')}}</th><th>{{t('routingRules.template')}}</th><th>归档示例</th><th>{{t('settings.priority')}}</th><th></th></tr></thead><tbody><tr v-for="rule in rules" :key="rule.id"><td>{{typeName(rule.mediaCategory)}}</td><td>{{scopeName(rule.libraryId)}}</td><td><code>{{rule.pathTemplate}}</code></td><td><code class="routing-example-inline">{{rulePreviews[rule.id] || '—'}}</code></td><td>{{rule.priority}}</td><td><v-btn variant="text" size="small" @click="open(rule)">{{t('common.edit')}}</v-btn><v-btn variant="text" size="small" color="error" @click="remove(rule)">{{t('common.delete')}}</v-btn></td></tr></tbody></v-table>
+  <div v-else class="routing-grid">
+   <v-card v-for="rule in rules" :key="rule.id" variant="flat" class="page-card routing-rule-card" data-testid="routing-card">
+    <div class="routing-card-head">
+     <div class="routing-card-title">
+      <strong>{{typeName(rule.mediaCategory)}}</strong>
+      <v-chip size="x-small" variant="tonal">{{scopeName(rule.libraryId)}}</v-chip>
+      <span class="routing-card-priority">{{t('settings.priority')}} {{rule.priority}}</span>
+     </div>
+     <div class="routing-card-actions">
+      <v-btn variant="text" size="small" @click="open(rule)">{{t('common.edit')}}</v-btn>
+      <v-btn variant="text" size="small" color="error" @click="remove(rule)">{{t('common.delete')}}</v-btn>
+     </div>
+    </div>
+    <code class="routing-template">{{rule.pathTemplate}}</code>
+    <div v-if="rulePreviews[rule.id]" class="routing-card-preview">
+     <span class="routing-card-preview-k">示例效果</span>
+     <code>{{rulePreviews[rule.id]}}</code>
+    </div>
+   </v-card>
+  </div>
+  <p v-if="!loading&&!error&&!rules.length" class="routing-empty">{{t('routingRules.empty')}}</p>
+  </div>
+  <v-dialog v-model="dialog" max-width="1240" scrollable :persistent="saving">
+   <v-card data-testid="routing-dialog">
+    <v-card-title class="routing-dialog-title">
+     <span>{{editId?t('routingRules.edit'):t('routingRules.new')}}</span>
+    </v-card-title>
+    <v-card-text class="routing-dialog-body">
+     <div class="routing-dialog-split">
+      <div class="routing-form">
+       <div class="routing-form-row"><v-select :disabled="saving" v-model="form.libraryId" :items="scopes" :label="t('routingRules.scope')" data-testid="routing-scope" density="compact" hide-details /><v-select :disabled="saving" v-model="form.mediaCategory" :items="types" :label="t('assetDetail.mediaType')" density="compact" hide-details data-testid="routing-media-category" /><v-text-field :disabled="saving" v-model.number="form.priority" type="number" :label="t('settings.priority')" density="compact" hide-details class="routing-priority-input" :title="t('routingRules.priorityHint')" /></div>
+       <v-alert v-if="duplicateRule" type="info" variant="tonal" density="compact">{{t('routingRules.duplicate')}} <v-btn size="small" variant="text" @click="open(duplicateRule)">{{t('common.edit')}}</v-btn></v-alert>
+       <RoutingTemplateEditor v-if="dialog" v-model="form.pathTemplate" :variables="variables" :presets="examples" :disabled="saving">
+        <template #after-template>
+         <div class="routing-result" aria-live="polite" :aria-busy="previewBusy">
+          <span class="routing-result-label">{{t('routingRules.result')}}</span>
+          <v-progress-linear v-if="previewBusy" indeterminate height="2" />
+          <code v-else-if="preview" data-testid="routing-preview">{{preview}}</code>
+          <span v-else-if="!previewError" class="text-caption">{{t('routingRules.relativeHint')}}</span>
+          <v-alert v-if="previewError" role="alert" type="error" variant="tonal" density="compact" data-testid="routing-preview-error">
+           {{previewError}}
+           <template #append><v-btn variant="text" size="small" @click="previewRevision++">{{t('common.retry')}}</v-btn></template>
+          </v-alert>
+         </div>
+        </template>
+       </RoutingTemplateEditor>
+       <RoutingTemplateAssistant v-if="dialog" :media-category="form.mediaCategory" @apply="form.pathTemplate=$event" />
+      </div>
+      <aside class="routing-help-drawer">
+       <RoutingVariableHelp
+        compact
+        insertable
+        examples-only
+        :variables="variables"
+        :examples="examples"
+        @apply-example="tpl => { form.pathTemplate = tpl }"
+       />
+      </aside>
+     </div>
+    </v-card-text>
+    <v-alert v-if="saveError" role="alert" type="error" variant="tonal" density="compact" class="flex-grow-0 flex-shrink-0 mx-4 mb-2">{{saveError}}</v-alert>
+    <v-card-actions><v-spacer /><v-btn :disabled="saving" @click="dialog=false">{{t('common.cancel')}}</v-btn><v-btn color="primary" :loading="saving" :disabled="!form.pathTemplate.trim() || !!duplicateRule || previewBusy || !!previewError" @click="save" data-testid="routing-save">{{t('common.save')}}</v-btn></v-card-actions>
+   </v-card>
+  </v-dialog>
+  <v-dialog v-model="help" max-width="1080" scrollable>
+   <v-card data-testid="routing-help-dialog"><v-card-title>{{t('routingRules.help')}}</v-card-title><v-card-text>
+    <RoutingVariableHelp :variables="variables" :examples="examples" />
+   </v-card-text><v-card-actions><v-spacer /><v-btn @click="help=false">{{t('common.close')}}</v-btn></v-card-actions></v-card>
+  </v-dialog>
+ </div>
 </template>
 
 <style scoped>
-/* 卡片内行布局 */
-.rt-card-body { display: flex; flex-direction: column; gap: 6px; }
-.rt-card-row { display: flex; align-items: baseline; gap: 8px; }
-.rt-card-label { font-size: 11px; color: rgb(var(--v-theme-secondary)); min-width: 56px; flex-shrink: 0; }
-.rt-card-value { font-size: 13px; }
-.rt-card-code {
-  font-size: 11px; font-family: 'JetBrains Mono', monospace;
-  background: rgb(var(--v-theme-surface-variant)); padding: 2px 6px; border-radius: 4px;
-  word-break: break-all;
-}
-.rt-table-code { font-size: 11px; font-family: 'JetBrains Mono', monospace; }
-
-/* 权重说明卡片 */
-.rt-hint { max-width: 520px; }
-.rt-hint-title { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-.rt-hint-body { font-size: 12px; color: rgb(var(--v-theme-secondary)); line-height: 1.8; }
-.rt-hint-row { padding-left: 4px; }
-
-/* 模板提示 */
-.rt-template-hint {
-  padding: 10px 12px; background: rgb(var(--v-theme-surface-variant)); border-radius: 8px; margin-bottom: 8px;
-}
-.rt-template-hint .rt-hint-title { font-size: 12px; font-weight: 600; margin-bottom: 6px; }
-.rt-hint-link { font-size: 11px; color: rgb(var(--v-theme-primary)); text-decoration: none; margin-left: auto; }
-.rt-hint-link:hover { text-decoration: underline; }
-.rt-hint-section { font-size: 11px; font-weight: 600; color: rgb(var(--v-theme-on-surface)); margin-bottom: 2px; }
-.rt-template-hint .rt-hint-body { font-size: 11px; color: rgb(var(--v-theme-on-surface-variant)); line-height: 1.7; }
-.rt-template-hint code {
-  font-family: 'JetBrains Mono', monospace; font-size: 10.5px;
-  background: rgb(var(--v-theme-background)); padding: 1px 5px; border-radius: 3px;
-  color: rgb(var(--v-theme-on-surface));
-}
-.rt-hint-more {
-  margin-top: 6px; font-size: 11px; color: rgb(var(--v-theme-on-surface-variant));
-}
-.rt-hint-more a {
-  color: rgb(var(--v-theme-primary)); text-decoration: none;
-}
-.rt-hint-more a:hover { text-decoration: underline; }
+.routing-summary-bar{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;margin-bottom:14px;font-size:12.5px;color:rgb(var(--v-theme-on-surface-variant))}
+.routing-effective{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin:0}
+.routing-effective strong{color:rgb(var(--v-theme-on-surface));font-weight:600}
+.routing-inheritance-note{font-size:12px;opacity:.72}
+.routing-sample{margin-bottom:16px}
+.routing-sample-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px;margin-top:10px}
+.routing-sample-select{flex:0 0 220px;max-width:240px}
+.routing-sample-output{min-width:0;flex:1 1 280px}
+.sample-path{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;overflow-wrap:anywhere;font-size:13.5px}
+.sample-status,.sample-template{color:rgb(var(--v-theme-on-surface-variant));font-size:12px;opacity:.8}
+.routing-grid{display:flex;flex-direction:column;gap:10px}
+.routing-rule-card{background:rgb(var(--v-theme-surface))!important;border:1px solid rgb(var(--v-theme-border-color))!important;border-radius:10px!important;padding:14px 18px!important}
+.routing-card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.routing-card-title{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.routing-card-title strong{font-size:14.5px;font-weight:600}
+.routing-card-priority{font-size:12px;color:rgb(var(--v-theme-on-surface-variant));font-variant-numeric:tabular-nums}
+.routing-card-actions{display:inline-flex;align-items:center;gap:2px}
+.routing-template{display:block;margin-top:8px;padding:7px 10px;border-radius:6px;background:rgba(var(--v-theme-on-surface),.035);overflow-wrap:anywhere;font-size:12.5px;font-family:var(--font-mono,monospace);color:rgb(var(--v-theme-on-surface))}
+.routing-card-preview{display:flex;align-items:baseline;gap:8px;margin-top:8px;font-size:12px;color:rgb(var(--v-theme-on-surface-variant))}
+.routing-card-preview-k{flex-shrink:0;opacity:.72}
+.routing-card-preview code,.routing-example-inline{font-family:var(--font-mono,monospace);font-size:12px;color:rgb(var(--v-theme-on-surface));opacity:.88;overflow-wrap:anywhere}
+.routing-empty{text-align:center;padding:40px}
+.routing-dialog-title{display:flex!important;align-items:center;justify-content:space-between;gap:12px}
+.routing-dialog-body{padding-top:10px!important}
+.routing-dialog-split{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:20px;align-items:start}
+.routing-help-drawer{min-width:0;padding-left:20px;border-left:1px solid rgb(var(--v-theme-border-color))}
+.routing-form{display:flex;flex-direction:column;gap:14px;min-width:0}
+.routing-form > * { flex-shrink: 0; }
+.routing-form-row{display:flex;gap:12px;align-items:flex-start}
+.routing-form-row>*{flex:1;min-width:0}
+.routing-priority-input{flex:0 0 120px!important}
+.routing-result{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;padding:8px 12px;background:rgba(var(--v-theme-on-surface),.04);border-radius:8px;border:1px solid rgba(var(--v-theme-on-surface),.06)}
+.routing-result-label{font-size:12px;color:rgb(var(--v-theme-on-surface-variant));flex-shrink:0}
+.routing-result>code{font-size:12.5px;overflow-wrap:anywhere;font-family:var(--font-mono,monospace);color:rgb(var(--v-theme-on-surface))}
+@media(max-width:960px){.routing-dialog-split{grid-template-columns:1fr}.routing-help-drawer{padding-left:0;padding-top:16px;border-left:0;border-top:1px solid rgb(var(--v-theme-border-color))}}
+@media(max-width:600px){.routing-form-row{flex-direction:column;align-items:stretch}.routing-form-row>*,.routing-priority-input{width:100%;flex:auto!important}.routing-sample-select{flex:1 1 100%;max-width:none}}
 </style>

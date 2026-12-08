@@ -30,9 +30,15 @@ public class JjwxcSearchClient {
             "<a[^>]*href=\"/book2/(\\d+)\"[^>]*>([^<]+)</a>[^<]*---[^<]*<a[^>]*href=\"/wapauthor/(\\d+)\"[^>]*>([^<]+)</a>");
 
     private final JjwxcHttpClient httpClient;
+    private final com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache cache;
 
     public JjwxcSearchClient(JjwxcHttpClient httpClient) {
+        this(httpClient, com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache.none());
+    }
+
+    public JjwxcSearchClient(JjwxcHttpClient httpClient, com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache cache) {
         this.httpClient = httpClient;
+        this.cache = java.util.Objects.requireNonNull(cache);
     }
 
     /**
@@ -45,10 +51,35 @@ public class JjwxcSearchClient {
      * @return 搜索结果列表（已去重，精确匹配优先）
      */
     public List<ScrapeCandidate> search(String title, String author) {
-        List<ScrapeCandidate> results = searchViaWap(title, author);
+        if (httpClient.hasAuthentication()) return searchUncached(title, author);
+        com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache.Lookup lookup;
+        try {
+            lookup = new com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache.Lookup("jjwxc", "search", "jjwxc-search-1",
+                    Map.of("title", title, "author", Objects.requireNonNullElse(author, "")), title);
+        } catch (IllegalArgumentException | NullPointerException e) { return searchUncached(title, author); }
+        return cache.getOrLoad(lookup, com.unifiedmedia.cms.pipeline.spi.MetadataJsonCodecs.<List<ScrapeCandidate>>of(
+                MAPPER::writeValueAsString,
+                json -> MAPPER.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<List<ScrapeCandidate>>() {}),
+                value -> !value.isEmpty()), () -> searchUncached(title, author));
+    }
+
+    private List<ScrapeCandidate> searchUncached(String title, String author) {
+        List<ScrapeCandidate> results;
+        com.unifiedmedia.cms.pipeline.spi.MetadataSourceException wapFailure = null;
+        try { results = searchViaWap(title, author); }
+        catch (com.unifiedmedia.cms.pipeline.spi.MetadataSourceException e) {
+            if(!e.retryable() || e.getReason()==com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.RATE_LIMITED) throw e;
+            wapFailure = e;
+            results = List.of();
+        }
         if (results.isEmpty()) {
             log.info("[JjwxcSearch] WAP search returned 0 results, falling back to AJAX");
-            results = searchViaAjax(title, author);
+            try { results = searchViaAjax(title, author); }
+            catch (com.unifiedmedia.cms.pipeline.spi.MetadataSourceException e) {
+                if(!e.retryable() || e.getReason()==com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.RATE_LIMITED) throw e;
+                if (wapFailure != null) throw e;
+                // WAP completed successfully with no candidates; a failed fallback is not a total outage.
+            }
         }
         // 按 externalId 去重（保留首次出现）
         Map<String, ScrapeCandidate> deduped = new LinkedHashMap<>();
@@ -58,6 +89,27 @@ public class JjwxcSearchClient {
         List<ScrapeCandidate> list = new ArrayList<>(deduped.values());
         if (list.size() < results.size()) {
             log.info("[JjwxcSearch] Deduplicated: {} → {} results", results.size(), list.size());
+        }
+
+        // ★ D-4 修复：标题相关性预过滤 — 晋江搜索返回的结果中有很多标题完全不相关的
+        // （如搜"纯属意外"返回"九鬼阁，殿主到"、"焚爱者"等），过滤掉标题不包含查询关键词的
+        if (list.size() > 10) {
+            String normalizedQuery = normalizeTitle(title);
+            // 去掉 genre 后缀再比较
+            String queryBase = normalizedQuery.replaceAll("(gl|bl|bg|gb)$", "");
+            List<ScrapeCandidate> relevant = new ArrayList<>();
+            for (ScrapeCandidate c : list) {
+                String normalizedCandidate = normalizeTitle(c.title());
+                String candidateBase = normalizedCandidate.replaceAll("(gl|bl|bg|gb)$", "");
+                if (normalizedCandidate.contains(normalizedQuery) || normalizedQuery.contains(normalizedCandidate)
+                        || candidateBase.contains(queryBase) || queryBase.contains(candidateBase)) {
+                    relevant.add(c);
+                }
+            }
+            if (!relevant.isEmpty()) {
+                log.info("[JjwxcSearch] Title relevance filter: {} → {} results", list.size(), relevant.size());
+                list = relevant;
+            }
         }
 
         // 精确匹配优先排序：标题完全匹配的排在前面
@@ -71,6 +123,11 @@ public class JjwxcSearchClient {
         });
 
         return list;
+    }
+
+    /** Structured search only: no cache, details, or automatic alternate endpoint. */
+    public void checkConnectivity() {
+        searchViaAjax("红楼梦", null);
     }
 
     /** 标准化标题用于比较（去掉书名号、空格等） */
@@ -95,15 +152,26 @@ public class JjwxcSearchClient {
             log.info("[JjwxcSearch] WAP search found {} results for '{}'", results.size(), title);
             return results;
         } catch (Exception e) {
-            log.warn("[JjwxcSearch] WAP search failed: {}", e.getMessage());
-            return List.of();
+            log.warn("[JjwxcSearch] WAP search failed: {}", e.getClass().getSimpleName());
+            throw sourceFailure(e);
         }
     }
 
+    private static final Pattern WAP_VALID_EMPTY_MARKER = Pattern.compile(
+            "没有匹配|没有找到|未找到|暂无|共\\s*0\\s*[条部篇]|搜索结果|searchkeywords|wap\\.jjwxc\\.net|晋江文学城",
+            Pattern.CASE_INSENSITIVE);
+
     List<ScrapeCandidate> parseWapResults(String html, String author) {
+        com.unifiedmedia.cms.pipeline.spi.MetadataSourceAccessGuard.check(html);
+        if (html == null || html.isBlank()) {
+            throw new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(
+                    com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INVALID_RESPONSE);
+        }
         List<ScrapeCandidate> results = new ArrayList<>();
+        boolean matchedAnyEntry = false;
         Matcher m = WAP_RESULT_PATTERN.matcher(html);
         while (m.find()) {
+            matchedAnyEntry = true;
             String novelId = m.group(1);
             String novelName = m.group(2).trim();
             String authorId = m.group(3);
@@ -118,6 +186,10 @@ public class JjwxcSearchClient {
             results.add(new ScrapeCandidate(
                     "jjwxc", novelId, novelName, null, null,
                     List.of(authorName), null, extra));
+        }
+        if (!matchedAnyEntry && !WAP_VALID_EMPTY_MARKER.matcher(html).find()) {
+            throw new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(
+                    com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INVALID_RESPONSE);
         }
         return results;
     }
@@ -135,19 +207,24 @@ public class JjwxcSearchClient {
             log.info("[JjwxcSearch] AJAX search found {} results for '{}'", results.size(), title);
             return results;
         } catch (Exception e) {
-            log.warn("[JjwxcSearch] AJAX search failed: {}", e.getMessage());
-            return List.of();
+            log.warn("[JjwxcSearch] AJAX search failed: {}", e.getClass().getSimpleName());
+            throw sourceFailure(e);
         }
     }
 
     List<ScrapeCandidate> parseAjaxResults(String json, String author) {
+        com.unifiedmedia.cms.pipeline.spi.MetadataSourceAccessGuard.check(json);
         List<ScrapeCandidate> results = new ArrayList<>();
         try {
             JsonNode root = MAPPER.readTree(json);
-            if (root.path("status").asInt(0) != 200) return results;
+            if (root == null || root.path("status").asInt(0) != 200)
+                throw new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(
+                        com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INVALID_RESPONSE);
 
             JsonNode data = root.get("data");
-            if (data == null || !data.isArray()) return results;
+            if (data == null || !data.isArray())
+                throw new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(
+                        com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INVALID_RESPONSE);
 
             for (JsonNode item : data) {
                 String novelId = item.path("novelid").asText(null);
@@ -167,9 +244,24 @@ public class JjwxcSearchClient {
                         authorName != null ? List.of(authorName) : null, null, extra));
             }
         } catch (Exception e) {
-            log.warn("[JjwxcSearch] AJAX parse failed: {}", e.getMessage());
+            log.warn("[JjwxcSearch] AJAX parse failed: {}", e.getClass().getSimpleName());
+            throw new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(
+                    com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INVALID_RESPONSE);
         }
         return results;
+    }
+
+    private static com.unifiedmedia.cms.pipeline.spi.MetadataSourceException sourceFailure(Exception e) {
+        if (e instanceof com.unifiedmedia.cms.pipeline.spi.MetadataSourceException failure) return failure;
+        if(e instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+            Thread.currentThread().interrupt();
+            return new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(
+                    com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INTERRUPTED);
+        }
+        return new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(
+                e instanceof java.net.SocketTimeoutException || e instanceof java.net.http.HttpTimeoutException
+                ? com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.TIMEOUT
+                : com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.REQUEST_FAILED);
     }
 
     // ────────────────── 工具方法 ──────────────────

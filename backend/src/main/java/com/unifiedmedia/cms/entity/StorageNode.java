@@ -1,7 +1,6 @@
 package com.unifiedmedia.cms.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.*;
@@ -22,7 +21,10 @@ import java.util.UUID;
 @SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class StorageNode extends BaseEntity {
+public class StorageNode extends BaseEntity implements com.unifiedmedia.cms.pipeline.core.StorageConnection {
+
+    @Column(name = "system_usage", length = 64)
+    private String systemUsage;
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -33,12 +35,10 @@ public class StorageNode extends BaseEntity {
     private String providerType;
 
     @JsonIgnore
+    @ToString.Exclude
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "connection_config", nullable = false, columnDefinition = "jsonb")
     private String connectionConfig;
-
-    @Column(name = "base_path", length = 1024)
-    private String basePath;
 
     @Column(name = "is_readonly")
     @Builder.Default
@@ -57,13 +57,9 @@ public class StorageNode extends BaseEntity {
     public Map<String, Object> getConfig() {
         if (connectionConfig == null || connectionConfig.isBlank()) return Map.of();
         try { return MAPPER.readValue(connectionConfig, new TypeReference<>() {}); }
-        catch (Exception e) { log.warn("Failed to parse connectionConfig for storage node {}: {}", getId(), e.getMessage()); return Map.of(); }
-    }
-
-    @JsonProperty("connectionConfig")
-    public Object getConnectionConfigParsed() {
-        if (connectionConfig == null) return null;
-        try { return MAPPER.readValue(connectionConfig, new TypeReference<>() {}); }
-        catch (Exception e) { log.warn("Failed to parse connectionConfig JSON for storage node {}: {}", getId(), e.getMessage()); return connectionConfig; }
+        catch (Exception e) {
+            log.warn("Failed to parse storage connectionConfig");
+            return Map.of();
+        }
     }
 }

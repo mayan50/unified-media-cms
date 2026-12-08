@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   getAttachments, uploadAttachment, setAttachmentPrimary,
-  deleteAttachment, updateAttachment, getAttachmentRoles, getLanguages
+  deleteAttachment, updateAttachment, getAttachmentRoles, getLanguages, previewAttachment
 } from '@/api/endpoints'
 import type { AssetAttachmentDTO, AttachmentRoleDTO } from '@/api/types'
 import { useToast } from '@/composables/useToast'
@@ -16,6 +16,7 @@ const { toast } = useToast()
 const props = defineProps<{
   modelValue: boolean
   assetId: string
+  mediaType?: string
   defaultTab?: string
   defaultRole?: string
 }>()
@@ -32,11 +33,13 @@ const visible = computed({
 
 // ─── Data ───
 const loading = ref(false)
+const loadError=ref(false)
+let loadGeneration=0
 const attachments = ref<AssetAttachmentDTO[]>([])
 const roles = ref<AttachmentRoleDTO[]>([])
-const languages = ref<{ code: string; name: string; shortName?: string }[]>([])
+const languages = ref<{ code: string; name: string; shortName?: string | null }[]>([])
 const activeTab = ref('artwork')
-const selectedArtworkRole = ref(AttachmentRole.COVER)
+const selectedArtworkRole = ref<string>(AttachmentRole.COVER)
 
 // ─── Tab definitions (derived from backend roles) ───
 const tabDefs = computed(() => {
@@ -45,11 +48,11 @@ const tabDefs = computed(() => {
     { key: 'subtitle_audio', label: computed(() => t('inspector.subtitleAudio')), icon: 'mdi-subtitles' },
     { key: 'docs_meta', label: computed(() => t('inspector.docsMeta')), icon: 'mdi-file-document' },
   ]
-  return tabs
+  return props.mediaType==='BOOK'?tabs.filter(tab=>tab.key!=='subtitle_audio'):tabs
 })
 
 // ─── Role groupings by tab ───
-const artworkRoles = computed(() => roles.value.filter(r => r.tab === 'artwork'))
+const artworkRoles = computed(() => roles.value.filter(r => r.tab === 'artwork'&&(props.mediaType!=='BOOK'||r.role==='COVER')))
 const subtitleAudioRoles = computed(() => roles.value.filter(r => r.tab === 'subtitle_audio'))
 const docsMetaRoles = computed(() => roles.value.filter(r => r.tab === 'docs_meta'))
 
@@ -71,14 +74,19 @@ const currentArtworkAttachments = computed(() =>
 // ─── Fetch data ───
 async function fetchData() {
   if (!props.assetId) return
+  const owner=props.assetId,current=++loadGeneration
   loading.value = true
+  loadError.value=false
+  attachments.value=[];roles.value=[];languages.value=[]
   try {
     const [attachRes, rolesRes, langsRes] = await Promise.all([
-      getAttachments(props.assetId),
+      getAttachments(owner),
       getAttachmentRoles(),
       getLanguages()
     ])
-    attachments.value = attachRes.data || []
+    if(current!==loadGeneration||owner!==props.assetId||!visible.value)return
+    if(!Array.isArray(attachRes.data)||!Array.isArray(rolesRes.data)||!Array.isArray(langsRes.data))throw new Error('Invalid attachment response')
+    attachments.value = attachRes.data
     roles.value = rolesRes.data || []
     languages.value = (langsRes.data || []).map(l => ({
       code: l.code,
@@ -86,9 +94,9 @@ async function fetchData() {
       shortName: l.shortName
     }))
   } catch {
-    toast.error(t('inspector.loadFailed'))
+    if(current===loadGeneration&&owner===props.assetId&&visible.value)loadError.value=true
   } finally {
-    loading.value = false
+    if(current===loadGeneration)loading.value = false
   }
 }
 
@@ -132,32 +140,48 @@ async function handleSetPrimary(item: AssetAttachmentDTO) {
 
 // ─── Delete ───
 const deleteConfirm = ref(false)
+const deleting=ref(false)
 const deleteTarget = ref<AssetAttachmentDTO | null>(null)
 
 function confirmDelete(item: AssetAttachmentDTO) {
-  // NFO_META 特殊警告
-  if (item.attachmentRole === 'NFO_META') {
-    deleteTarget.value = item
-    deleteConfirm.value = true
-  } else {
-    doDelete(item)
-  }
+  deleteTarget.value=item
+  deleteConfirm.value=true
 }
 
-async function doDelete(item?: AssetAttachmentDTO) {
-  const target = item || deleteTarget.value
-  if (!target) return
-  deleteConfirm.value = false
-
+async function doDelete() {
+  const target=deleteTarget.value,owner=props.assetId
+  if(!target||deleting.value)return
+  deleting.value=true
   try {
     await deleteAttachment(target.id)
+    if(owner!==props.assetId||!visible.value)return
+    deleteConfirm.value=false;deleteTarget.value=null
     toast.success(t('toast.deleted'))
     await fetchData()
     emit('refreshed')
-  } catch (err: any) {
-    toast.error(t('toast.deleteFailed') + ': ' + (err?.response?.data?.message || err.message))
-  }
+  } catch {
+    if(owner===props.assetId&&visible.value)toast.error(t('toast.deleteFailed'))
+  } finally {deleting.value=false}
 }
+
+const previewOpen=ref(false),previewLoading=ref(false),previewError=ref(''),previewContent=ref('')
+const previewTarget=ref<AssetAttachmentDTO|null>(null)
+let previewGeneration=0
+async function showPreview(item:AssetAttachmentDTO) {
+  const current=++previewGeneration,owner=props.assetId
+  previewTarget.value=item;previewOpen.value=true;previewLoading.value=true;previewContent.value='';previewError.value=''
+  try {
+    const response=await previewAttachment(item.id)
+    if(current!==previewGeneration||owner!==props.assetId||!previewOpen.value||!visible.value)return
+    previewContent.value=response.data.content
+  } catch(error:unknown) {
+    if(current===previewGeneration&&owner===props.assetId&&previewOpen.value&&visible.value){
+      const message=(error as {response?:{data?:{message?:unknown}}}).response?.data?.message
+      previewError.value=typeof message==='string'&&message.length<=200?message:t('inspector.previewFailed')
+    }
+  } finally {if(current===previewGeneration)previewLoading.value=false}
+}
+watch(previewOpen,open=>{if(!open)previewGeneration++})
 
 // ─── Update language ───
 async function handleLanguageChange(item: AssetAttachmentDTO, lang: string) {
@@ -191,51 +215,53 @@ function getFileExtension(fileName: string) {
   return dot >= 0 ? fileName.substring(dot + 1).toUpperCase() : ''
 }
 
-function showComingSoon() {
-  toast.info(t('inspector.featureWip'))
-}
-
 // ─── Init ───
-watch(() => props.modelValue, (v) => {
+watch(() => [props.modelValue,props.assetId] as const, ([v]) => {
+  loadGeneration++;attachments.value=[];roles.value=[];languages.value=[];loadError.value=false;loading.value=false
+  deleteConfirm.value=false;deleteTarget.value=null;uploadingRole.value=null
+  previewGeneration++;previewOpen.value=false;previewTarget.value=null;previewContent.value='';previewError.value=''
   if (v) {
     fetchData()
-    if (props.defaultTab) activeTab.value = props.defaultTab
-    if (props.defaultRole) selectedArtworkRole.value = props.defaultRole
+    activeTab.value=props.defaultTab&&tabDefs.value.some(tab=>tab.key===props.defaultTab)?props.defaultTab:'artwork'
+    selectedArtworkRole.value=props.mediaType==='BOOK'?'COVER':props.defaultRole??'COVER'
   }
 })
+onBeforeUnmount(()=>{loadGeneration++;previewGeneration++})
 </script>
 
 <template>
-  <v-dialog v-model="visible" max-width="80vw" min-width="800px" scrollable>
+  <v-dialog v-model="visible" width="calc(100vw - 32px)" max-width="1080px" scrollable>
     <v-card class="inspector-card">
       <!-- Header -->
       <v-card-title class="inspector-header">
-        <v-icon icon="mdi-package-variant-closed" size="22" class="mr-2 text-amber" />
+        <v-icon icon="mdi-package-variant-closed" size="22" class="mr-2 text-primary" />
         <span class="inspector-title">{{ t('assetDetail.materialManage') }}</span>
-        <v-chip size="small" variant="tonal" color="amber" class="ml-3">
+<v-chip v-if="!loading&&!loadError" size="small" variant="tonal" color="primary" class="ml-3">
           {{ attachments.length }} {{ t('inspector.materials') }}
         </v-chip>
         <v-spacer />
-        <v-btn icon="mdi-close" variant="text" density="compact" @click="visible = false" />
+        <v-btn icon="mdi-close" variant="text" density="compact" :aria-label="t('common.close')" @click="visible = false" />
       </v-card-title>
 
       <v-divider />
 
-      <!-- Body: Left tabs + Right content -->
-      <div class="inspector-body">
-        <v-progress-linear v-if="loading" indeterminate color="amber" class="inspector-loader" />
+      <v-alert v-if="loadError" type="error" variant="tonal" class="ma-4" role="alert">{{t('inspector.loadFailed')}}<v-btn variant="text" @click="fetchData">{{t('common.retry')}}</v-btn></v-alert>
 
-        <v-tabs v-model="activeTab" direction="vertical" color="amber" class="inspector-tabs">
+      <!-- Body: Left tabs + Right content -->
+      <div v-show="!loadError" class="inspector-body" :inert="loading">
+        <v-progress-linear v-if="loading" indeterminate color="primary" class="inspector-loader" />
+
+        <v-tabs v-model="activeTab" direction="vertical" color="primary" class="inspector-tabs">
           <v-tab v-for="tab in tabDefs" :key="tab.key" :value="tab.key" class="inspector-tab">
             <v-icon :icon="tab.icon" size="18" class="mr-2" />
             <span>{{ tab.label }}</span>
-            <v-chip v-if="tab.key === 'artwork' && artworkAttachments.length" size="x-small" variant="tonal" color="amber" class="ml-2">
+            <v-chip v-if="tab.key === 'artwork' && artworkAttachments.length" size="x-small" variant="tonal" color="primary" class="ml-2">
               {{ artworkAttachments.length }}
             </v-chip>
-            <v-chip v-if="tab.key === 'subtitle_audio' && subtitleAudioAttachments.length" size="x-small" variant="tonal" color="amber" class="ml-2">
+            <v-chip v-if="tab.key === 'subtitle_audio' && subtitleAudioAttachments.length" size="x-small" variant="tonal" color="primary" class="ml-2">
               {{ subtitleAudioAttachments.length }}
             </v-chip>
-            <v-chip v-if="tab.key === 'docs_meta' && docsMetaAttachments.length" size="x-small" variant="tonal" color="amber" class="ml-2">
+            <v-chip v-if="tab.key === 'docs_meta' && docsMetaAttachments.length" size="x-small" variant="tonal" color="primary" class="ml-2">
               {{ docsMetaAttachments.length }}
             </v-chip>
           </v-tab>
@@ -248,40 +274,31 @@ watch(() => props.modelValue, (v) => {
             <div class="tab-content-area">
               <!-- Sub-role selector -->
               <div class="sub-role-bar">
-                <v-btn-toggle v-model="selectedArtworkRole" mandatory variant="outlined" density="compact" color="amber" divided>
+                <v-btn-toggle v-model="selectedArtworkRole" mandatory variant="outlined" density="compact" color="primary" divided>
                   <v-btn v-for="r in artworkRoles" :key="r.role" :value="r.role" size="small">
                     <v-icon :icon="r.icon" size="16" class="mr-1" />
                     {{ r.label }}
                     <span class="role-count">({{ attachments.filter(a => a.attachmentRole === r.role).length }})</span>
                   </v-btn>
                 </v-btn-toggle>
+                <v-btn variant="tonal" color="primary" prepend-icon="mdi-upload" @click="triggerUpload(selectedArtworkRole)">{{t('inspector.upload')}}{{getRoleLabel(selectedArtworkRole)}}</v-btn>
               </div>
 
               <!-- Gallery grid -->
               <div class="gallery-grid">
-                <!-- Upload slot -->
-                <div class="gallery-upload-slot" @click="triggerUpload(selectedArtworkRole)">
-                  <v-icon icon="mdi-plus" size="36" color="amber" />
-                  <span>{{ t('inspector.upload') }}{{ getRoleLabel(selectedArtworkRole) }}</span>
-                  <span class="upload-hint">{{ t('inspector.clickOrDrag') }}</span>
-                </div>
-
                 <!-- Existing items -->
                 <div v-for="item in currentArtworkAttachments" :key="item.id" class="gallery-item">
                   <div class="gallery-preview">
                     <img v-if="item.proxyUrl" :src="item.proxyUrl" :alt="item.fileName" referrerpolicy="no-referrer"
                          @error="($event.target as HTMLImageElement).removeAttribute('src')" />
                     <div v-if="item.isPrimary" class="primary-badge">{{ t('inspector.primary') }}</div>
-                    <div class="gallery-hover-overlay">
-                      <v-btn v-if="!item.isPrimary" size="small" variant="tonal" color="amber"
+                  </div>
+                    <div class="gallery-item-actions">
+                      <v-btn v-if="!item.isPrimary" size="small" variant="tonal" color="primary"
                              @click="handleSetPrimary(item)">{{ t('assetDetail.setAsPrimary') }}</v-btn>
                       <v-btn size="small" variant="tonal" color="error"
                              @click="confirmDelete(item)">{{ t('common.delete') }}</v-btn>
-                      <!-- 二期占坑：裁切 -->
-                      <v-btn size="small" variant="tonal" icon="mdi-crop"
-                             @click="showComingSoon" />
                     </div>
-                  </div>
                   <div class="gallery-item-footer">
                     <span class="gallery-item-name">{{ item.fileName }}</span>
                     <span class="gallery-item-size">{{ formatSize(item.fileSize) }}</span>
@@ -303,7 +320,7 @@ watch(() => props.modelValue, (v) => {
                 <v-select v-model="uploadLanguage" :items="languages" item-title="name" item-value="code"
                           :label="t('inspector.selectLanguageOptional')" density="compact" hide-details clearable
                           style="max-width: 200px" />
-                <v-btn color="amber" variant="tonal" prepend-icon="mdi-upload"
+                <v-btn color="primary" variant="tonal" prepend-icon="mdi-upload"
                        @click="triggerUpload(AttachmentRole.SUBTITLE)">
                   {{ t('inspector.uploadSubtitleAudio') }}
                 </v-btn>
@@ -322,7 +339,7 @@ watch(() => props.modelValue, (v) => {
                 <div v-for="item in attachments.filter(a => a.attachmentRole === r.role)" :key="item.id"
                      class="sub-audio-item">
                   <div class="sub-audio-left">
-                    <v-chip size="small" variant="outlined" color="amber" class="ext-badge">
+                    <v-chip size="small" variant="outlined" color="primary" class="ext-badge">
                       {{ getFileExtension(item.fileName) }}
                     </v-chip>
                     <span class="sub-audio-name">{{ item.fileName }}</span>
@@ -336,10 +353,10 @@ watch(() => props.modelValue, (v) => {
 :placeholder="t('assetDetail.language')"
                               style="max-width: 140px"
                               @update:model-value="(v: string) => handleLanguageChange(item, v)" />
-                    <v-btn v-if="!item.isPrimary" size="small" variant="tonal" color="amber"
+                    <v-btn v-if="!item.isPrimary" size="small" variant="tonal" color="primary"
                            @click="handleSetPrimary(item)">{{ t('inspector.setAsDefault') }}</v-btn>
-                    <v-chip v-else size="small" color="amber" variant="flat">{{ t('inspector.isDefault') }}</v-chip>
-                    <v-btn size="small" variant="tonal" color="error" icon="mdi-delete"
+                    <v-chip v-else size="small" color="primary" variant="flat">{{ t('inspector.isDefault') }}</v-chip>
+                    <v-btn size="small" variant="tonal" color="error" icon="mdi-delete" :aria-label="t('inspector.deleteNamed',{name:item.fileName})"
                            @click="confirmDelete(item)" />
                   </div>
                 </div>
@@ -356,7 +373,7 @@ watch(() => props.modelValue, (v) => {
             <div class="tab-content-area">
               <!-- Upload bar -->
               <div class="upload-bar">
-                <v-btn color="amber" variant="tonal" prepend-icon="mdi-upload"
+                <v-btn color="primary" variant="tonal" prepend-icon="mdi-upload"
                        @click="triggerUpload('NFO_META')">
                   {{ t('inspector.uploadDoc') }}
                 </v-btn>
@@ -376,17 +393,16 @@ watch(() => props.modelValue, (v) => {
                     <span class="doc-size">{{ formatSize(item.fileSize) }}</span>
                   </div>
                   <div class="doc-right">
-                    <!-- 二期占坑：NFO 预览 -->
-                    <v-btn v-if="item.mimeType?.includes('xml') || item.fileName.endsWith('.nfo')"
+                    <v-btn v-if="item.attachmentRole==='NFO_META'"
                            size="small" variant="tonal" prepend-icon="mdi-eye"
-                           @click="showComingSoon">
+                           @click="showPreview(item)">
                       {{ t('inspector.preview') }}
                     </v-btn>
                     <v-btn v-if="item.proxyUrl" size="small" variant="tonal" prepend-icon="mdi-download"
-                           :href="item.proxyUrl" download>
+                           :href="item.proxyUrl" :download="item.fileName">
                       {{ t('common.download') }}
                     </v-btn>
-                    <v-btn size="small" variant="tonal" color="error" icon="mdi-delete"
+                    <v-btn size="small" variant="tonal" color="error" icon="mdi-delete" :aria-label="t('inspector.deleteNamed',{name:item.fileName})"
                            @click="confirmDelete(item)" />
                   </div>
                 </div>
@@ -404,26 +420,31 @@ watch(() => props.modelValue, (v) => {
       <!-- Hidden file input -->
       <input ref="fileInput" type="file" style="display:none" @change="onFileSelected" />
 
+      <v-dialog v-model="previewOpen" max-width="900" scrollable>
+        <v-card>
+          <v-card-title class="d-flex align-center"><span class="text-truncate">{{ previewTarget?.fileName }}</span><v-spacer/><v-btn icon="mdi-close" variant="text" :aria-label="t('common.close')" @click="previewOpen=false"/></v-card-title>
+          <v-progress-linear v-if="previewLoading" indeterminate color="primary"/>
+          <v-card-text>
+            <v-alert v-if="previewError" type="error" variant="tonal">{{previewError}}<v-btn v-if="previewTarget" variant="text" @click="showPreview(previewTarget)">{{t('common.retry')}}</v-btn></v-alert>
+            <pre v-else class="attachment-text-preview">{{previewContent}}</pre>
+          </v-card-text>
+          <v-card-actions><v-spacer/><v-btn v-if="previewTarget?.proxyUrl" :href="previewTarget.proxyUrl" :download="previewTarget.fileName" prepend-icon="mdi-download">{{t('common.download')}}</v-btn><v-btn @click="previewOpen=false">{{t('common.close')}}</v-btn></v-card-actions>
+        </v-card>
+      </v-dialog>
+
       <!-- Delete confirm dialog -->
-      <v-dialog v-model="deleteConfirm" max-width="420">
+      <v-dialog v-model="deleteConfirm" :persistent="deleting" max-width="420">
         <v-card class="delete-warn-card">
           <v-card-title class="text-error">
-            <v-icon icon="mdi-alert-octagon-outline" size="22" class="mr-2" />
-            {{ t('assetDelete.dangerTitle') }}
+            {{ t('inspector.deleteAttachment') }}
           </v-card-title>
           <v-card-text>
-            <template v-if="deleteTarget?.attachmentRole === 'NFO_META'">
-              <strong class="text-error">⚠️ {{ t('inspector.nfoWarning') }}</strong>{{ t('inspector.nfoWarningMessage') }}
-              <strong>「{{ deleteTarget?.fileName }}」</strong>{{ t('inspector.confirmDeleteSuffix') }}
-            </template>
-            <template v-else>
-              {{ t('dialog.confirmDelete') }} <strong>「{{ deleteTarget?.fileName }}」</strong>{{ t('inspector.cannotUndo') }}
-            </template>
+            {{ t('inspector.deleteQuestion',{name:deleteTarget?.fileName||''}) }}
           </v-card-text>
           <v-card-actions>
             <v-spacer />
-            <v-btn variant="text" @click="deleteConfirm = false">{{ t('common.cancel') }}</v-btn>
-            <v-btn color="error" @click="doDelete()">{{ t('dialog.confirmDelete') }}</v-btn>
+            <v-btn variant="text" :disabled="deleting" @click="deleteConfirm = false">{{ t('common.cancel') }}</v-btn>
+            <v-btn color="error" :loading="deleting" @click="doDelete()">{{ t('dialog.confirmDelete') }}</v-btn>
           </v-card-actions>
         </v-card>
       </v-dialog>
@@ -432,6 +453,7 @@ watch(() => props.modelValue, (v) => {
 </template>
 
 <style scoped>
+.attachment-text-preview{white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace;font-size:13px;line-height:1.65;min-height:180px;max-height:65vh;overflow:auto}
 .inspector-card {
   border-radius: 20px !important;
   overflow: hidden;
@@ -496,6 +518,11 @@ watch(() => props.modelValue, (v) => {
 
 /* ─── Artwork Tab ─── */
 .sub-role-bar {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
   margin-bottom: 20px;
 }
 
@@ -595,6 +622,8 @@ watch(() => props.modelValue, (v) => {
   padding: 8px 10px;
   background: rgb(var(--v-theme-surface));
 }
+.gallery-item-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px 10px 0;background:rgb(var(--v-theme-surface))}
+.gallery-preview img{object-fit:contain}
 
 .gallery-item-name {
   display: block;
@@ -738,4 +767,5 @@ watch(() => props.modelValue, (v) => {
 .delete-warn-card {
   border-radius: 16px !important;
 }
+@media(max-width:650px){.inspector-body{flex-direction:column}.inspector-tabs{width:100%;min-width:0}.tab-content-area{padding:16px}.doc-name{overflow-wrap:anywhere}.upload-bar{flex-wrap:wrap}}
 </style>

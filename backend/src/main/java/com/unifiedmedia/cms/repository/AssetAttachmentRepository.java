@@ -14,6 +14,8 @@ import java.util.UUID;
 @Repository
 public interface AssetAttachmentRepository extends JpaRepository<AssetAttachment, UUID> {
 
+    boolean existsByStorageNodeIdAndRelativePath(UUID storageNodeId, String relativePath);
+
     /** 批量查询：一次性获取多个资产的附件（预加载 asset 和 storageNode） */
     @EntityGraph(attributePaths = {"asset", "storageNode"})
     List<AssetAttachment> findByAssetIdIn(List<UUID> assetIds);
@@ -29,6 +31,9 @@ public interface AssetAttachmentRepository extends JpaRepository<AssetAttachment
      */
     @EntityGraph(attributePaths = {"storageNode"})
     List<AssetAttachment> findByAssetIdAndAttachmentRole(UUID assetId, String attachmentRole);
+
+    @EntityGraph(attributePaths = {"storageNode"})
+    List<AssetAttachment> findByIdIn(List<UUID> attachmentIds);
 
     /**
      * 按存储节点 ID 查询所有附件（用于存储迁移）。

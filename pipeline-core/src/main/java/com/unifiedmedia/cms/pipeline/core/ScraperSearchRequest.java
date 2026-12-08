@@ -27,4 +27,7 @@ public class ScraperSearchRequest {
 
     /** Publication year */
     private Integer year;
+
+    /** Explicit external item ID for direct lookup on a bound source */
+    private String externalId;
 }

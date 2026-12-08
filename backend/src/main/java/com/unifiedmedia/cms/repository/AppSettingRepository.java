@@ -8,4 +8,5 @@ import java.util.UUID;
 
 public interface AppSettingRepository extends JpaRepository<AppSetting, UUID> {
     Optional<AppSetting> findBySettingKey(String settingKey);
+    org.springframework.data.domain.Page<AppSetting> findBySettingKeyStartingWith(String prefix, org.springframework.data.domain.Pageable page);
 }

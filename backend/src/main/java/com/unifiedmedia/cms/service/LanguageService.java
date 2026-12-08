@@ -16,6 +16,6 @@ public class LanguageService {
 
     @Transactional(readOnly = true)
     public List<Language> listAll() {
-        return languageRepository.findAllByOrderByCodeAsc();
+        return languageRepository.findAllByOrderBySortOrderAscCodeAsc();
     }
 }

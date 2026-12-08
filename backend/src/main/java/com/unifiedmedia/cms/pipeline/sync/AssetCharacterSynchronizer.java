@@ -25,11 +25,16 @@ public class AssetCharacterSynchronizer implements AssetDataSynchronizer {
 
     @Override
     public void synchronize(AssetDraft draft, Asset managedAsset) {
+        synchronize(draft,managedAsset,null);
+    }
+
+    public void synchronize(AssetDraft draft, Asset managedAsset, java.util.UUID versionId) {
         List<Map<String, Object>> pending = draft.getPendingCharacters();
         if (pending == null || pending.isEmpty()) return;
 
         // 先查出现有角色，用于判断是否需要更新
-        List<AssetCharacter> existing = characterRepository.findByAssetIdOrderBySortOrder(managedAsset.getId());
+        List<AssetCharacter> existing = versionId==null?characterRepository.findByAssetIdOrderBySortOrder(managedAsset.getId())
+                :characterRepository.findByContentVersionIdOrderBySortOrder(versionId);
         Map<String, AssetCharacter> existingMap = new LinkedHashMap<>();
         for (AssetCharacter c : existing) {
             existingMap.put(key(c.getCharacterName(), c.getCharacterType()), c);
@@ -56,6 +61,7 @@ public class AssetCharacterSynchronizer implements AssetDataSynchronizer {
             } else {
                 entity = AssetCharacter.builder()
                         .assetId(managedAsset.getId())
+                        .contentVersionId(versionId)
                         .characterName(name)
                         .characterType(type)
                         .source(source)

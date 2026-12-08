@@ -1,52 +1,34 @@
 package com.unifiedmedia.cms.plugin;
 
+import com.unifiedmedia.cms.dto.PluginInfoDTO;
+import com.unifiedmedia.cms.dto.PluginReloadResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.util.*;
+import java.util.List;
 
+/**
+ * 插件管理 API 唯一入口。
+ * Controller 只负责 HTTP 投影；运行状态、节点列表和 reload 语义统一由 PluginService 提供。
+ */
 @RestController
 @RequestMapping("/api/plugins")
+@RequiredArgsConstructor
 public class PluginController {
 
-    private final NodeRegistry nodeRegistry;
-    private final Pf4jPluginManager pf4jPluginManager;
-
-    public PluginController(NodeRegistry nodeRegistry, Pf4jPluginManager pf4jPluginManager) {
-        this.nodeRegistry = nodeRegistry;
-        this.pf4jPluginManager = pf4jPluginManager;
-    }
+    private final PluginService pluginService;
 
     @GetMapping
-    public ResponseEntity<List<Map<String, Object>>> listPlugins() {
-        List<Map<String, Object>> result = new ArrayList<>();
-        Map<String, List<String>> pluginMap = nodeRegistry.getPluginNodeMap();
-        Map<String, Map<String, String>> metaMap = nodeRegistry.getPluginMetas();
-        for (var entry : pluginMap.entrySet()) {
-            String pluginId = entry.getKey();
-            Map<String, Object> p = new LinkedHashMap<>();
-            p.put("pluginId", pluginId);
-            p.put("nodeCount", entry.getValue().size());
-            p.put("nodeNames", entry.getValue());
-            p.put("running", true);
-            // 附加中文名、描述、版本
-            Map<String, String> meta = metaMap.get(pluginId);
-            if (meta != null) {
-                p.put("name", meta.getOrDefault("name", ""));
-                p.put("description", meta.getOrDefault("description", ""));
-                String version = meta.get("version");
-                if (version != null && !version.isBlank()) {
-                    p.put("version", version);
-                }
-            }
-            result.add(p);
-        }
-        return ResponseEntity.ok(result);
+    public ResponseEntity<List<PluginInfoDTO>> listPlugins() {
+        return ResponseEntity.ok(pluginService.listPlugins());
     }
 
     @PostMapping("/reload")
-    public ResponseEntity<Map<String, Object>> reload() {
-        int count = pf4jPluginManager.reloadAllPlugins();
-        return ResponseEntity.ok(Map.of("status", "reloaded", "nodesAdded", count));
+    public ResponseEntity<PluginReloadResponse> reload() {
+        return ResponseEntity.ok(pluginService.reload());
     }
 }

@@ -13,6 +13,7 @@ import java.util.UUID;
 
 public interface AssetFileRepository extends JpaRepository<AssetFile, UUID> {
     List<AssetFile> findByAssetId(UUID assetId);
+    List<AssetFile> findByContentVersionId(UUID contentVersionId);
 
     @Transactional
     void deleteByAssetId(UUID assetId);
@@ -21,6 +22,8 @@ public interface AssetFileRepository extends JpaRepository<AssetFile, UUID> {
      * 按存储节点 ID 查询所有主文件（用于存储迁移）。
      */
     List<AssetFile> findByStorageNodeId(UUID storageNodeId);
+
+    boolean existsByStorageNodeIdAndRemotePath(UUID storageNodeId, String remotePath);
 
     /**
      * 原子切换主文件的存储节点（迁移 Step 2）。
@@ -56,12 +59,29 @@ public interface AssetFileRepository extends JpaRepository<AssetFile, UUID> {
 
     /**
      * 按远程路径和存储节点查找主文件 — 用于重复检测（同文件重跑时复用已有记录）。
+     * 使用 LIMIT 1 避免重复记录导致 IncorrectResultSizeDataAccessException。
      */
-    Optional<AssetFile> findByRemotePathAndStorageNodeId(String remotePath, UUID storageNodeId);
+    @Query("SELECT af FROM AssetFile af WHERE af.remotePath = :remotePath AND af.storageNodeId = :storageNodeId")
+    List<AssetFile> findAllByRemotePathAndStorageNodeId(@Param("remotePath") String remotePath, @Param("storageNodeId") UUID storageNodeId);
 
     /**
-     * 按内容指纹查找 — 用于 MD5 去重（同内容不同路径的文件关联同一资产）。
+     * 按远程路径和存储节点查找主文件（取第一条，兼容重复记录）。
+     */
+    default Optional<AssetFile> findByRemotePathAndStorageNodeId(String remotePath, UUID storageNodeId) {
+        return findAllByRemotePathAndStorageNodeId(remotePath, storageNodeId).stream().findFirst();
+    }
+
+    /**
+     * 按内容指纹查找；调用方仅接受完整 SHA-256，不把历史采样值当内容身份。
      */
     @Query("SELECT af FROM AssetFile af WHERE af.contentHash = :hash AND af.contentHash IS NOT NULL")
     List<AssetFile> findByContentHash(@Param("hash") String contentHash);
+
+    /**
+     * 按资产 ID 和 media_details 中的 assetRole 查找文件记录。
+     * 用于重产出时定位源文件（ORIGINAL_SOURCE）或产出文件。
+     */
+    @Query(value = "SELECT * FROM asset_files WHERE asset_id = :assetId AND media_details->>'assetRole' = :role", nativeQuery = true)
+    List<AssetFile> findByAssetIdAndMediaDetailsRole(@Param("assetId") UUID assetId, @Param("role") String role);
+
 }

@@ -1,42 +1,96 @@
+# ===== IDE / OS =====
+.idea/
+.vscode/
+.DS_Store
+*.iml
+*.iws
+*.ipr
+*.suo
+*.sw?
+.claude/
+.codex/
+.serena/
+.workbuddy/
+.ocr-exp-*/
+/META-INF/
+
+# ===== Java / Maven =====
 **/target/
-**/.idea/
 *.class
 *.jar
+*.log
+hs_err_pid*
+dependency-reduced-pom.xml
+
+# ===== Python =====
+__pycache__/
+*.pyc
+
+# ===== Frontend =====
+**/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+
+# ===== Tests =====
+**/test-results/
+**/playwright-report/
+**/blob-report/
+**/playwright/.cache/
+**/playwright/.auth/
+# ReaderShell 验收产物（含 HTML 报告/trace）：放在 frontend Vite 监听根之外，避免 dev watcher 整页 reload
+/.reader-shell-artifacts/
+/test-input/
+/test-jjwxc/
+
+# ===== Runtime data =====
+/.runtime/
+backend/cms.db
 *.db
+*.sqlite
+*.sqlite3
+backend/media-storage/
+media-storage/
+/data/content/
+/data/import-library/
+/data/library-cache/
+/backend/data/content/
 
-# Runtime media and packaged application output
-**/media-storage/
-/META-INF/
-**/BOOT-INF/
+# ===== Local configuration and secrets =====
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.yaml
+**/application-local.yml
+**/application-local.yaml
+**/cache-local.properties
+/data/local-secrets/
+**/data/local-secrets/
+/data/local-preview/
+/data/backups/
+/frontend/dist-button-audit/
+/data/acceptance-20261018/
 
-/.idea/
-/.claude/
-/frontend/.vscode/
-/backend/.idea/
-.DS_Store
+# ===== Plugin build artifacts =====
+# 唯一聚合输出目录 plugins-dist/ 由构建脚本生成，不提交 JAR
+plugins-dist/
+# 后端本地运行时插件目录
+backend/plugins/
+# 各插件单模块 dist 与根目录散落 JAR 一律不跟踪
+plugins/*/dist/
+plugins/*.jar
+# Local real-book acceptance copies, generated downloads and runtime plugins.
+/data/acceptance-20261011/
 
-.idea
-*.iws
-*.iml
-*.ipr
+# Local evaluation model downloads and their temporary environments.
+/data/model-evaluation/
 
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-/.vscode/
-**/.DS_Store
-**/.idea
-**/.vscode
-
-# Playwright
-node_modules/
-/test-results/
-/playwright-report/
-/blob-report/
-/playwright/.cache/
-/playwright/.auth/
+# ===== Local scratch, third-party tooling and runtime indexes =====
+/tmp/
+/extensions.idx
+/data/book-tools/
+/data/acceptance-20261019/
+/data/acceptance-20261020/
+/data/acceptance-20261021/
+/data/acceptance-20261022/
+/data/acceptance-20261023/

@@ -1,6 +1,119 @@
-import { h, defineComponent } from 'vue'
-import type { FunctionalComponent, Component } from 'vue'
-import * as mdiJs from '@mdi/js'
+import { h, defineComponent, watch } from 'vue'
+import type { FunctionalComponent, ComponentPublicInstance, PropType } from 'vue'
+import {
+  mdiAccountEdit,
+  mdiAlert,
+  mdiAlertCircleOutline,
+  mdiAlertOctagonOutline,
+  mdiAlertOutline,
+  mdiBookArrowRightOutline,
+  mdiBookCogOutline,
+  mdiBookMultipleOutline,
+  mdiBookOpenBlankVariant,
+  mdiBookOpenOutline,
+  mdiBookOpenPageVariantOutline,
+  mdiBookOpenVariant,
+  mdiBookOutline,
+  mdiBookshelf,
+  mdiBrain,
+  mdiWeb,
+  mdiBullseye,
+  mdiCancel,
+  mdiCheck,
+  mdiCheckCircleOutline,
+  mdiCircleOutline,
+  mdiClockOutline,
+  mdiCloudCheckOutline,
+  mdiCloudOutline,
+  mdiCloudSync,
+  mdiCogOutline,
+  mdiCommentOffOutline,
+  mdiConnection,
+  mdiContentCopy,
+  mdiCrop,
+  mdiDatabaseOutline,
+  mdiDatabaseSearchOutline,
+  mdiDeleteOutline,
+  mdiDotsVertical,
+  mdiDragVertical,
+  mdiEye,
+  mdiEyeOff,
+  mdiEyeOffOutline,
+  mdiEyeOutline,
+  mdiFile,
+  mdiFileDocument,
+  mdiFileDocumentOutline,
+  mdiFileMultiple,
+  mdiFileOutline,
+  mdiFileQuestion,
+  mdiFileRemove,
+  mdiFilmstrip,
+  mdiFolderCheckOutline,
+  mdiFolderOpen,
+  mdiFolderOutline,
+  mdiFormatListNumbered,
+  mdiGavel,
+  mdiHarddisk,
+  mdiHeadphones,
+  mdiHeart,
+  mdiHeartOutline,
+  mdiHelpCircleOutline,
+  mdiHistory,
+  mdiHomeOutline,
+  mdiImage,
+  mdiImageEdit,
+  mdiImageFilterHdr,
+  mdiImageMultiple,
+  mdiImageMultipleOutline,
+  mdiInformationOutline,
+  mdiLanConnect,
+  mdiLibraryShelves,
+  mdiLinkVariant,
+  mdiLoading,
+  mdiLock,
+  mdiLockOpenVariant,
+  mdiLockOutline,
+  mdiMagnifyClose,
+  mdiMerge,
+  mdiMinusCircleOutline,
+  mdiMusicCircle,
+  mdiMusicNote,
+  mdiOpenInNew,
+  mdiPackageVariantClosed,
+  mdiPanoramaWideAngle,
+  mdiPauseCircle,
+  mdiPencilOutline,
+  mdiPlayBoxOutline,
+  mdiPlayCircle,
+  mdiPlayCircleOutline,
+  mdiPlaylistRemove,
+  mdiPlusBox,
+  mdiPlusCircle,
+  mdiPuzzle,
+  mdiRefresh,
+  mdiRestart,
+  mdiServer,
+  mdiSetMerge,
+  mdiShape,
+  mdiShieldCheckOutline,
+  mdiSitemap,
+  mdiSkipNextOutline,
+  mdiSourceBranch,
+  mdiStop,
+  mdiStopCircle,
+  mdiSubtitles,
+  mdiSwapHorizontal,
+  mdiTagMultiple,
+  mdiTextBoxCheckOutline,
+  mdiTextBoxOutline,
+  mdiThumbUp,
+  mdiTranslate,
+  mdiUndo,
+  mdiUpload,
+  mdiWifiOff,
+  mdiWrench,
+  mdiXml,
+} from '@mdi/js'
 import {
   mdiHome,
   mdiMenu,
@@ -75,6 +188,118 @@ function kebabToCamel(kebab: string): string {
 }
 
 const iconMap: Record<string, string> = {
+  mdiAccountEdit,
+  mdiAlert,
+  mdiAlertCircleOutline,
+  mdiAlertOctagonOutline,
+  mdiAlertOutline,
+  mdiBookArrowRightOutline,
+  mdiBookCogOutline,
+  mdiBookMultipleOutline,
+  mdiBookOpenBlankVariant,
+  mdiBookOpenOutline,
+  mdiBookOpenPageVariantOutline,
+  mdiBookOpenVariant,
+  mdiBookOutline,
+  mdiBookshelf,
+  mdiBrain,
+  mdiWeb,
+  mdiBullseye,
+  mdiCancel,
+  mdiCheck,
+  mdiCheckCircleOutline,
+  mdiCircleOutline,
+  mdiClockOutline,
+  mdiCloudCheckOutline,
+  mdiCloudOutline,
+  mdiCloudSync,
+  mdiCogOutline,
+  mdiCommentOffOutline,
+  mdiConnection,
+  mdiContentCopy,
+  mdiCrop,
+  mdiDatabaseOutline,
+  mdiDatabaseSearchOutline,
+  mdiDeleteOutline,
+  mdiDotsVertical,
+  mdiDragVertical,
+  mdiEye,
+  mdiEyeOff,
+  mdiEyeOffOutline,
+  mdiEyeOutline,
+  mdiFile,
+  mdiFileDocument,
+  mdiFileDocumentOutline,
+  mdiFileMultiple,
+  mdiFileOutline,
+  mdiFileQuestion,
+  mdiFileRemove,
+  mdiFilmstrip,
+  mdiFolderCheckOutline,
+  mdiFolderOpen,
+  mdiFolderOutline,
+  mdiFormatListNumbered,
+  mdiGavel,
+  mdiHarddisk,
+  mdiHeadphones,
+  mdiHeart,
+  mdiHeartOutline,
+  mdiHelpCircleOutline,
+  mdiHistory,
+  mdiHomeOutline,
+  mdiImage,
+  mdiImageEdit,
+  mdiImageFilterHdr,
+  mdiImageMultiple,
+  mdiImageMultipleOutline,
+  mdiInformationOutline,
+  mdiLanConnect,
+  mdiLibraryShelves,
+  mdiLinkVariant,
+  mdiLoading,
+  mdiLock,
+  mdiLockOpenVariant,
+  mdiLockOutline,
+  mdiMagnifyClose,
+  mdiMerge,
+  mdiMinusCircleOutline,
+  mdiMusicCircle,
+  mdiMusicNote,
+  mdiOpenInNew,
+  mdiPackageVariantClosed,
+  mdiPanoramaWideAngle,
+  mdiPauseCircle,
+  mdiPencilOutline,
+  mdiPlayBoxOutline,
+  mdiPlayCircle,
+  mdiPlayCircleOutline,
+  mdiPlaylistRemove,
+  mdiPlusBox,
+  mdiPlusCircle,
+  mdiPuzzle,
+  mdiRefresh,
+  mdiRestart,
+  mdiServer,
+  mdiSetMerge,
+  mdiShape,
+  mdiShieldCheckOutline,
+  mdiSitemap,
+  mdiSkipNextOutline,
+  mdiSourceBranch,
+  mdiStop,
+  mdiStopCircle,
+  mdiSubtitles,
+  mdiSwapHorizontal,
+  mdiTagMultiple,
+  mdiTextBoxCheckOutline,
+  mdiTextBoxOutline,
+  mdiThumbUp,
+  mdiTranslate,
+  mdiUndo,
+  mdiUpload,
+  mdiWifiOff,
+  mdiWrench,
+  mdiXml,
   mdiHome,
   mdiMenu,
   mdiMenuOpen,
@@ -227,7 +452,16 @@ function resolveIconPath(iconName: string): string | undefined {
   return undefined
 }
 
-function renderSvg(tag: string | Component, path: string, attrs: Record<string, unknown>) {
+// Built-in icons are tree-shaken SVG imports. Preserve arbitrary third-party
+// MDI names using the existing font package, loaded only for unknown icons.
+let extraIcons: Promise<unknown> | undefined
+function loadExtraIcons(): Promise<unknown> {
+  return extraIcons ??= import('@mdi/font/css/materialdesignicons.css').catch(() => {
+    extraIcons = undefined
+  })
+}
+
+function renderSvg(tag: string | VuetifyJSXComponent, path: string, attrs: Record<string, unknown>) {
   return h(tag, { ...attrs, style: null }, [
     h('svg', {
       class: 'v-icon__svg',
@@ -241,14 +475,25 @@ function renderSvg(tag: string | Component, path: string, attrs: Record<string, 
   ])
 }
 
+/**
+ * 镜像 vuetify 的 JSXComponent / IconValue 类型
+ * （vuetify 未从包根导出，定义见 vuetify/lib/util/defineComponent.d.ts 与 composables/icons）
+ */
+type VuetifyJSXComponent<Props = any> = { new (): ComponentPublicInstance<Props> } | FunctionalComponent<Props>
+type IconValue = string | (string | [path: string, opacity: number])[] | VuetifyJSXComponent
+
 export const MdiIcon = defineComponent({
   name: 'MdiIcon',
   inheritAttrs: false,
   props: {
-    icon: [String, Function, Object, Array],
-    tag: { type: [String, Object, Function], required: true },
+    icon: { type: [String, Function, Object, Array] as PropType<IconValue> },
+    tag: { type: [String, Object, Function] as PropType<string | VuetifyJSXComponent>, required: true },
   },
   setup(props, { attrs }) {
+    watch(() => props.icon, (icon) => {
+      if (typeof icon !== 'string' || !icon.startsWith('mdi-') || resolveIconPath(icon)) return
+      void loadExtraIcons()
+    }, { immediate: true })
     return () => {
       const iconName = typeof props.icon === 'string' ? props.icon : ''
       // Try our icon map first
@@ -256,20 +501,12 @@ export const MdiIcon = defineComponent({
       if (path) {
         return renderSvg(props.tag, path, attrs as Record<string, unknown>)
       }
-      // Fallback: try @mdi/js namespace for any mdi-xxx icon
-      if (iconName.startsWith('mdi-')) {
-        const camelKey = `mdi${kebabToCamel(iconName.slice(4)).replace(/^[a-z]/, c => c.toUpperCase())}`
-        const fallbackPath = (mdiJs as Record<string, unknown>)[camelKey] as string | undefined
-        if (fallbackPath && typeof fallbackPath === 'string') {
-          return renderSvg(props.tag, fallbackPath, attrs as Record<string, unknown>)
-        }
-      }
       // For non-string icons (components, arrays), pass through as VNode
       if (typeof props.icon !== 'string') {
-        return h(props.tag as any, { ...attrs, style: null })
+        return h(props.tag, { ...attrs, style: null })
       }
       // Last resort: render tag with icon name as class
-      return h(props.tag as any, { ...attrs, class: [attrs.class as string, props.icon] })
+      return h(props.tag, { ...attrs, class: [attrs.class as string, 'mdi', props.icon] })
     }
   },
 })

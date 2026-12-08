@@ -26,10 +26,11 @@ import java.util.*;
 public class DictionaryController {
 
     private final MessageSource messageSource;
+    private final com.unifiedmedia.cms.pipeline.storage.StorageProviderRegistry storageProviders;
 
-    public DictionaryController(MessageSource messageSource) {
-        this.messageSource = messageSource;
-    }
+    public DictionaryController(MessageSource messageSource){this(messageSource,new com.unifiedmedia.cms.pipeline.storage.StorageProviderRegistry());}
+    @org.springframework.beans.factory.annotation.Autowired
+    public DictionaryController(MessageSource messageSource,com.unifiedmedia.cms.pipeline.storage.StorageProviderRegistry storageProviders){this.messageSource=messageSource;this.storageProviders=storageProviders;}
 
     @GetMapping("/dictionaries")
     public ResponseEntity<Map<String, List<Map<String, Object>>>> getDictionaries(
@@ -43,7 +44,6 @@ public class DictionaryController {
         result.put("PipelineTaskStatus", buildPipelineTaskStatusDict(locale));
         result.put("ScrapeStatus", buildScrapeStatusDict(locale));
         result.put("NodeType", buildNodeTypeDict(locale));
-        result.put("NodeCategory", buildNodeCategoryDict(locale));
         result.put("StorageProviderType", buildStorageProviderTypeDict(locale));
         result.put("OpsJobStatus", buildOpsJobStatusDict(locale));
         result.put("OpsTaskStatus", buildOpsTaskStatusDict(locale));
@@ -206,25 +206,15 @@ public class DictionaryController {
         return items;
     }
 
-    private List<Map<String, Object>> buildNodeCategoryDict(Locale locale) {
-        List<Map<String, Object>> items = new ArrayList<>();
-        for (NodeCategory cat : NodeCategory.values()) {
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("value", cat.name());
-            item.put("label", translateLabel("NodeCategory", cat.name(), cat.getLabel(), locale));
-            items.add(item);
-        }
-        return items;
-    }
-
     private List<Map<String, Object>> buildStorageProviderTypeDict(Locale locale) {
         List<Map<String, Object>> items = new ArrayList<>();
-        for (StorageProviderType type : StorageProviderType.values()) {
+        for (var type : storageProviders.definitions()) {
             Map<String, Object> item = new LinkedHashMap<>();
-            item.put("value", type.name());
-            item.put("label", translateLabel("StorageProviderType", type.name(), type.getLabel(), locale));
+            item.put("value", type.type());
+            item.put("label", translateLabel("StorageProviderType", type.type(), type.label(), locale));
             Map<String, Object> ext = new LinkedHashMap<>();
-            ext.put("icon", type.getIcon());
+            ext.put("icon", type.icon());
+            ext.put("storage",type);
             item.put("ext", ext);
             items.add(item);
         }

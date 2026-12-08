@@ -6,24 +6,44 @@ const dialog = defineModel<boolean>({ default: false })
 defineProps<{
   assetTitle?: string
   loading?: boolean
+  /**
+   * 后端拒绝移除的具体原因（如：作品文件仍被其他收藏组引用）。
+   * 只在当前对话框就地说明，不弹到对话框外面，用户不用重开一次才知道为什么。
+   */
+  errorMessage?: string
+  /** 后端附带的可执行下一步；只展示后端确有的内容，不自造操作建议。 */
+  errorHint?: string
 }>()
 
 const emit = defineEmits<{ confirm: [] }>()
 </script>
 
 <template>
-  <v-dialog v-model="dialog" max-width="400">
+  <v-dialog v-model="dialog" :persistent="loading" max-width="440">
     <v-card class="premium-dialog-card delete-warning">
       <v-card-title class="dialog-header-custom text-error">
-        <v-icon icon="mdi-alert-octagon-outline" size="22" class="mr-2" />
         {{ t('assetDelete.dangerTitle') }}
       </v-card-title>
       <v-card-text class="dialog-body-custom">
-        {{ t('assetDelete.confirmMessage') }}<strong>「{{ assetTitle }}」</strong>{{ t('assetDelete.confirmSuffix') }}
+        <p>{{ t('assetDelete.question', { name: assetTitle }) }}</p>
+        <p class="text-medium-emphasis mt-3">{{ t('assetDelete.scope') }}</p>
+        <!-- 被拒绝时：原因就在确认按钮上方，用户不用关掉重来或自己猜 -->
+        <v-alert
+          v-if="errorMessage"
+          type="warning"
+          variant="tonal"
+          density="compact"
+          class="mt-4"
+          role="alert"
+          data-testid="asset-delete-error"
+        >
+          <p class="dialog-reason">{{ errorMessage }}</p>
+          <p v-if="errorHint" class="dialog-hint">{{ errorHint }}</p>
+        </v-alert>
       </v-card-text>
       <v-card-actions class="dialog-footer-custom bg-black/40">
         <v-spacer />
-        <button class="dialog-btn-secondary" @click="dialog = false">{{ t('assetDelete.keep') }}</button>
+        <button class="dialog-btn-secondary" :disabled="loading" @click="dialog = false">{{ t('common.cancel') }}</button>
         <button class="dialog-btn-primary delete-btn" :disabled="loading" @click="emit('confirm')">{{ t('assetDelete.permanentDelete') }}</button>
       </v-card-actions>
     </v-card>
@@ -41,4 +61,6 @@ const emit = defineEmits<{ confirm: [] }>()
 .delete-btn { background: var(--danger); color: var(--text-primary); border: none; }
 .delete-btn:hover { background: var(--danger); }
 .delete-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.dialog-reason { font-size: 13px; line-height: 1.6; }
+.dialog-hint { font-size: 12px; line-height: 1.6; margin-top: 6px; opacity: .9; }
 </style>

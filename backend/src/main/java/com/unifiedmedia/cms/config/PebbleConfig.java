@@ -18,6 +18,7 @@ public class PebbleConfig {
         return new PebbleEngine.Builder()
                 .loader(new StringLoader())
                 .strictVariables(true)
+                .autoEscaping(false)
                 .build();
     }
 }

@@ -18,6 +18,7 @@ public class MediaReview extends BaseEntity {
 
     @Column(name = "asset_id", nullable = false)
     private UUID assetId;
+    @Column(name="content_version_id") private UUID contentVersionId;
 
     @Column(name = "user_id")
     private UUID userId;

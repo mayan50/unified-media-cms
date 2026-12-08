@@ -1,111 +1,51 @@
 package com.unifiedmedia.cms.pipeline.core;
 
-import lombok.extern.slf4j.Slf4j;
-
-import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Objects;
 
-/**
- * 内容指纹计算工具 — 采样式 MD5。
- * <p>
- * 小文件(≤16MB)全量计算，大文件(>16MB)采样前4KB+中间4KB+后4KB+文件大小组合计算。
- * 所有文件都能获得指纹，不跳过任何文件。
- */
-@Slf4j
-public class DigestUtil {
+/** 完整原文件字节 SHA-256。采样不能证明相同内容，路径不能证明相同作品。 */
+public final class DigestUtil {
+    private DigestUtil() {}
 
-    private static final long SMALL_FILE_THRESHOLD = 16 * 1024 * 1024; // 16MB
-    private static final int SAMPLE_SIZE = 4096; // 4KB
-
-    /**
-     * 计算文件内容指纹。
-     *
-     * @param path 本地文件路径
-     * @return 32字符小写十六进制 MD5，或 null（文件不存在/计算失败）
-     */
-    public static String computeContentHash(Path path) {
-        if (path == null || !Files.exists(path)) {
-            log.debug("[DigestUtil] File does not exist: {}", path);
-            return null;
-        }
-
+    /** Same raw-byte identity for a Reader's already bounded, actually consumed bytes. */
+    public static String computeBytesHash(byte[] bytes) {
+        Objects.requireNonNull(bytes, "内容字节不能为空");
         try {
-            long fileSize = Files.size(path);
-            MessageDigest md = MessageDigest.getInstance("MD5");
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException failure) {
+            throw new IllegalStateException("内容身份算法不可用");
+        }
+    }
 
-            if (fileSize <= SMALL_FILE_THRESHOLD) {
-                // 小文件：全量 MD5
-                computeFullHash(path, md);
-            } else {
-                // 大文件：前4KB + 中间4KB + 后4KB + fileSize
-                computeSampledHash(path, fileSize, md);
+    /** 不可读或读取期间变化时无有效指纹；调用方不得用 null 进行复用。 */
+    public static String computeContentHash(Path path) {
+        if (path == null) return null;
+        try {
+            BasicFileAttributes before = Files.readAttributes(path, BasicFileAttributes.class);
+            if (!before.isRegularFile()) return null;
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long bytes = 0;
+            try (InputStream input = Files.newInputStream(path)) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    digest.update(buffer, 0, read);
+                    bytes += read;
+                }
             }
-
-            return HexFormat.of().formatHex(md.digest());
-
-        } catch (Exception e) {
-            log.warn("[DigestUtil] Failed to compute content hash for {}: {}", path, e.getMessage());
+            BasicFileAttributes after = Files.readAttributes(path, BasicFileAttributes.class);
+            if (bytes != before.size() || before.size() != after.size()
+                    || !before.lastModifiedTime().equals(after.lastModifiedTime())
+                    || !Objects.equals(before.fileKey(), after.fileKey())) return null;
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (Exception failure) {
+            // 不泄露用户路径或底层异常；缺少指纹只能禁用复用，不能猜测内容相同。
             return null;
         }
-    }
-
-    /**
-     * 小文件：流式全量计算，避免一次性 readAllBytes 导致 OOM。
-     */
-    private static void computeFullHash(Path path, MessageDigest md) throws IOException {
-        try (InputStream is = Files.newInputStream(path)) {
-            byte[] buf = new byte[8192];
-            int read;
-            while ((read = is.read(buf)) != -1) {
-                md.update(buf, 0, read);
-            }
-        }
-    }
-
-    /**
-     * 大文件：采样前4KB + 中间4KB + 后4KB，再加上文件大小作为额外校验。
-     * <p>
-     * 同内容必同值，不同内容极小概率碰撞（MD5碰撞概率本就极低，
-     * 再叠加文件大小判断，可以忽略）。
-     */
-    private static void computeSampledHash(Path path, long fileSize, MessageDigest md) throws IOException {
-        byte[] sample = new byte[SAMPLE_SIZE];
-
-        // 前段 4KB
-        try (InputStream is = Files.newInputStream(path)) {
-            int read = is.readNBytes(sample, 0, SAMPLE_SIZE);
-            md.update(sample, 0, read);
-        }
-
-        // 中间段 4KB
-        long midOffset = fileSize / 2 - SAMPLE_SIZE / 2;
-        try (InputStream is = Files.newInputStream(path)) {
-            long skipped = is.skip(midOffset);
-            if (skipped < midOffset) {
-                // skip 不足时手动跳
-                while (is.read() != -1 && skipped < midOffset) skipped++;
-            }
-            int read = is.readNBytes(sample, 0, SAMPLE_SIZE);
-            md.update(sample, 0, read);
-        }
-
-        // 后段 4KB
-        long tailOffset = fileSize - SAMPLE_SIZE;
-        try (InputStream is = Files.newInputStream(path)) {
-            long skipped = is.skip(tailOffset);
-            if (skipped < tailOffset) {
-                while (is.read() != -1 && skipped < tailOffset) skipped++;
-            }
-            int read = is.readNBytes(sample, 0, SAMPLE_SIZE);
-            md.update(sample, 0, read);
-        }
-
-        // 文件大小作为额外校验输入
-        md.update(ByteBuffer.allocate(8).putLong(fileSize).array());
     }
 }

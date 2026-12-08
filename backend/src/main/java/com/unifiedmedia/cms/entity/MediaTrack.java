@@ -24,6 +24,11 @@ public class MediaTrack extends BaseEntity {
     @Column(nullable = false, length = 255)
     private String title;
 
+    /** 章节标题在源文件中的行号（1-indexed），用于 EPUB 章节切分 */
+    @Column(name = "line_number")
+    @Builder.Default
+    private Integer lineNumber = 0;
+
     @Column(name = "start_time_ms")
     @Builder.Default
     private Long startTimeMs = 0L;

@@ -1,0 +1,70 @@
+package com.unifiedmedia.cms.entity;
+
+import java.util.UUID;
+
+/** Metadata access shared by work records and their body-linked views. No content payload. */
+public interface BookMetadataAccess {
+    UUID getAssetId();
+    long getRowVersion();
+    String getTitleOverride();
+    void setTitleOverride(String value);
+    String getSummaryOverride();
+    void setSummaryOverride(String value);
+    java.util.List<String> getAliases();
+    void setAliases(java.util.List<String> value);
+    String getOriginalTitle();
+    void setOriginalTitle(String value);
+    String getOriginalSummary();
+    void setOriginalSummary(String value);
+    java.util.List<String> getCountries();
+    void setCountries(java.util.List<String> value);
+    String getAgeRating();
+    void setAgeRating(String value);
+    java.util.List<String> getPublishers();
+    void setPublishers(java.util.List<String> value);
+    String getTagline();
+    void setTagline(String value);
+    Integer getPublishYear();
+    void setPublishYear(Integer value);
+    java.util.List<String> getAuthors();
+    void setAuthors(java.util.List<String> value);
+    String getSubtitle();
+    void setSubtitle(String value);
+    String getSeriesName();
+    void setSeriesName(String value);
+    java.math.BigDecimal getSeriesNumber();
+    void setSeriesNumber(java.math.BigDecimal value);
+    Integer getTotalBooks();
+    void setTotalBooks(Integer value);
+    java.math.BigDecimal getRating();
+    void setRating(java.math.BigDecimal value);
+    java.util.Map<String,Object> getExtraData();
+    void setExtraData(java.util.Map<String,Object> value);
+    java.util.Set<Tag> getTags();
+    void setTags(java.util.Set<Tag> value);
+    java.util.Set<Category> getCategories();
+    void setCategories(java.util.Set<Category> value);
+    java.util.List<AssetContentVersion.Contributor> getContributors();
+    void setContributors(java.util.List<AssetContentVersion.Contributor> value);
+    java.util.List<AssetContentVersion.Identifier> getExternalIdentifiers();
+    void setExternalIdentifiers(java.util.List<AssetContentVersion.Identifier> value);
+    UUID getCoverAttachmentId();
+    void setCoverAttachmentId(UUID value);
+    java.util.Set<String> getLockedFields();
+    void setLockedFields(java.util.Set<String> value);
+    String getPublisher();
+    void setPublisher(String value);
+    String getLanguage();
+    void setLanguage(String value);
+    String getTranslator();
+    void setTranslator(String value);
+    String getIsbn();
+    void setIsbn(String value);
+    String getPublishedDate();
+    void setPublishedDate(String value);
+    Integer getPages();
+    void setPages(Integer value);
+    String getCompletionStatus();
+    void setCompletionStatus(String value);
+}
+

@@ -5,24 +5,25 @@ import com.unifiedmedia.cms.pipeline.core.StorageAdapter;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import com.unifiedmedia.cms.pipeline.core.VfsUriResolver;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
+import com.unifiedmedia.cms.pipeline.storage.StoragePaths;
+import com.unifiedmedia.cms.repository.AssetAttachmentRepository;
+import com.unifiedmedia.cms.repository.AssetFileRepository;
+import com.unifiedmedia.cms.repository.MediaLibraryDirectoryRepository;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.Tika;
 import org.springframework.core.io.FileSystemResource;
-import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
 import java.io.File;
-import java.io.InputStream;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Locale;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -48,6 +49,11 @@ public class VfsProxyController {
     private final VfsUriResolver vfsUriResolver;
     private final StorageNodeRepository storageNodeRepository;
     private final StorageAdapterRegistry adapterRegistry;
+    private final com.unifiedmedia.cms.resources.RequestTemporaryFileCleanup temporaryFileCleanup;
+    private final com.unifiedmedia.cms.content.ManagedFileReadService managedFiles;
+    private final MediaLibraryDirectoryRepository libraryDirectories;
+    private final AssetFileRepository assetFiles;
+    private final AssetAttachmentRepository attachments;
 
     /**
      * 代理文件流。
@@ -55,63 +61,101 @@ public class VfsProxyController {
      */
     @GetMapping("/proxy")
     public ResponseEntity<Resource> proxyFile(
-            @RequestParam(value = "uri", required = false) String encodedUri) {
+            @RequestParam(value = "uri", required = false) String encodedUri,
+            jakarta.servlet.http.HttpServletRequest request) {
 
         if (encodedUri == null || encodedUri.isBlank()) {
             return ResponseEntity.badRequest().build();
         }
 
-        String vfsUri = URLDecoder.decode(encodedUri, StandardCharsets.UTF_8);
-        log.debug("[VfsProxy] Proxying: {}", vfsUri);
+        // Spring 已按查询参数解码一次。再 URLDecoder 会把文件名的 + 改为空格，
+        // 并把字面的 %20 改成空格，指向另一个文件。
+        String vfsUri = encodedUri;
 
         VfsFile vfsFile = vfsUriResolver.resolve(vfsUri);
         if (vfsFile == null) {
-            log.warn("[VfsProxy] Cannot resolve VFS URI: {}", vfsUri);
+            log.warn("[VfsProxy] Cannot resolve resource address");
             return ResponseEntity.notFound().build();
         }
 
-        // 尝试本地文件代理
-        ResponseEntity<Resource> localResult = tryLocalProxy(vfsFile, vfsUri);
-        if (localResult != null) return localResult;
-
-        // 远程节点：通过 StorageAdapter 下载后代理
-        return remoteProxy(vfsFile, vfsUri);
+        if (vfsFile.getStorageNodeId() == null) return ResponseEntity.notFound().build();
+        StorageNode node;
+        try {
+            node = storageNodeRepository.findById(vfsFile.getStorageNodeId()).orElse(null);
+        } catch (RuntimeException e) {
+            // 无法确认节点与目录边界时，不继续尝试本地读取。
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+        if (node == null) return ResponseEntity.notFound().build();
+        if (node.getProviderType() == null
+                || !node.getProviderType().equalsIgnoreCase(vfsFile.getProviderType())) {
+            return ResponseEntity.badRequest().build();
+        }
+        try {
+            var managed=managedFiles.borrow(node,vfsFile);
+            if (managed.isPresent()) {
+                Path copy=managed.get();temporaryFileCleanup.releaseAfterResponse(request,copy);
+                return ResponseEntity.ok().contentType(detectMediaType(copy.toFile(),vfsUri))
+                        .cacheControl(CacheControl.noStore()).header("Accept-Ranges","bytes")
+                        .contentLength(Files.size(copy)).body(new FileSystemResource(copy));
+            }
+        } catch (IllegalStateException failure) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore()).build();
+        } catch (Exception failure) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+        if ("LOCAL".equalsIgnoreCase(node.getProviderType())) {
+            return tryLocalProxy(vfsFile, vfsUri, node);
+        }
+        // 远程节点的 localPath 不是本地读取授权，始终通过节点适配器获取文件。
+        return remoteProxy(vfsFile, vfsUri, node, request);
     }
 
     /**
-     * 尝试本地文件代理。返回 null 表示非本地或文件不存在，需走远程代理。
+     * 仅代理已确认的本地节点；目录边界无法确认时失败关闭。
      */
-    private ResponseEntity<Resource> tryLocalProxy(VfsFile vfsFile, String vfsUri) {
-        String localPath = vfsFile.getLocalPath();
-        if (localPath == null || localPath.isEmpty()) return null;
-
-        File file = new File(localPath);
-
-        // 路径遍历防护
-        String basePath = vfsFile.getStorageNodeId() != null
-                ? resolveBasePathForNode(vfsFile.getStorageNodeId()) : null;
-        if (basePath != null) {
-            try {
-                String canonicalFile = file.getCanonicalPath();
-                String canonicalBase = new File(basePath).getCanonicalPath();
-                if (!canonicalFile.startsWith(canonicalBase)) {
-                    log.warn("[VfsProxy] Path traversal attempt blocked: {} is outside base {}", localPath, basePath);
-                    return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
-                }
-            } catch (java.io.IOException e) {
-                log.warn("[VfsProxy] Failed to canonicalize path: {}", localPath);
-                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+    private ResponseEntity<Resource> tryLocalProxy(VfsFile vfsFile, String vfsUri, StorageNode node) {
+        String localPath = vfsFile.getRemotePath();
+        if (localPath == null || localPath.isBlank()) return ResponseEntity.notFound().build();
+        File file;
+        try {
+            Path candidate = StoragePaths.local(localPath).toRealPath();
+            if (!Files.isRegularFile(candidate) || !canReadLocalFile(node.getId(), candidate)) {
+                return ResponseEntity.notFound().build();
             }
+            file = candidate.toFile();
+        } catch (NoSuchFileException e) {
+            return ResponseEntity.notFound().build();
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+        } catch (IOException | RuntimeException e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
-
-        if (!file.exists()) return null; // 本地文件不存在，可能需要远程代理
 
         Resource resource = new FileSystemResource(file);
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(detectMediaType(file, vfsUri));
-        headers.setCacheControl(CacheControl.maxAge(CACHE_MAX_AGE, TimeUnit.SECONDS).cachePublic().immutable());
+        headers.setCacheControl(CacheControl.noStore());
         headers.set("Accept-Ranges", "bytes");
         return ResponseEntity.ok().headers(headers).body(resource);
+    }
+
+    private boolean canReadLocalFile(UUID nodeId, Path candidate) throws IOException {
+        String canonicalPath = candidate.toString();
+        if (assetFiles.existsByStorageNodeIdAndRemotePath(nodeId, canonicalPath)
+                || attachments.existsByStorageNodeIdAndRelativePath(nodeId, canonicalPath)) {
+            return true;
+        }
+        for (var directory : libraryDirectories.findByStorageNodeId(nodeId)) {
+            Path root;
+            try {
+                root = StoragePaths.local(directory.getRootPath()).toRealPath();
+            } catch (NoSuchFileException missing) {
+                continue;
+            }
+            if (root.getParent() != null && Files.isDirectory(root) && candidate.startsWith(root)) return true;
+        }
+        return false;
     }
 
     /**
@@ -119,26 +163,15 @@ public class VfsProxyController {
      * <p>
      * 适用于 WebDAV、MinIO、S3 等非本地存储节点的文件代理。
      */
-    private ResponseEntity<Resource> remoteProxy(VfsFile vfsFile, String vfsUri) {
-        UUID nodeId = vfsFile.getStorageNodeId();
-        if (nodeId == null) {
-            log.warn("[VfsProxy] No storage node ID for remote proxy: {}", vfsUri);
-            return ResponseEntity.notFound().build();
-        }
-
-        StorageNode node = storageNodeRepository.findById(nodeId).orElse(null);
-        if (node == null) {
-            log.warn("[VfsProxy] Storage node not found: {}", nodeId);
-            return ResponseEntity.notFound().build();
-        }
-
+    private ResponseEntity<Resource> remoteProxy(VfsFile vfsFile, String vfsUri, StorageNode node,
+            jakarta.servlet.http.HttpServletRequest request) {
         try {
             StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
 
             // 通过 adapter 下载到临时沙盒
             Path tempFile = adapter.downloadToSandbox(node, vfsFile, "vfs-proxy");
+            temporaryFileCleanup.releaseAfterResponse(request, tempFile);
             File file = tempFile.toFile();
-            file.deleteOnExit();
 
             if (!file.exists()) {
                 log.warn("[VfsProxy] Downloaded file does not exist: {}", tempFile);
@@ -155,6 +188,8 @@ public class VfsProxyController {
             log.debug("[VfsProxy] Remote proxy success: node={}, path={}, size={}",
                     node.getName(), vfsFile.getRemotePath(), file.length());
             return ResponseEntity.ok().headers(headers).body(resource);
+        } catch (com.unifiedmedia.cms.storage.spi.StorageProviderException known) {
+            throw known;
         } catch (Exception e) {
             log.error("[VfsProxy] Remote proxy failed: node={}, path={}", node.getName(), vfsFile.getRemotePath(), e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
@@ -217,18 +252,4 @@ public class VfsProxyController {
         return MediaType.APPLICATION_OCTET_STREAM;
     }
 
-    /**
-     * 根据存储节点 ID 解析 basePath，用于路径遍历防护。
-     */
-    private String resolveBasePathForNode(java.util.UUID nodeId) {
-        try {
-            return storageNodeRepository.findById(nodeId)
-                    .map(node -> {
-                        if (node.getBasePath() != null && !node.getBasePath().isBlank()) return node.getBasePath();
-                        return "/";
-                    }).orElse(null);
-        } catch (Exception e) {
-            return null;
-        }
-    }
 }

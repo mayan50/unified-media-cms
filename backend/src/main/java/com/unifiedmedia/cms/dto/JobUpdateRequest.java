@@ -8,7 +8,5 @@ import java.util.UUID;
 public class JobUpdateRequest {
     private String name;
     private String inputPathText;
-    private String outputPathText;
     private UUID inputStorageNodeId;
-    private UUID outputStorageNodeId;
 }

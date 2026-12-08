@@ -7,9 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.nio.file.*;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Locale;
 import java.util.concurrent.*;
-import java.util.Locale;
 
 /**
  * 目录监听 + 防抖 — 文件稳定 3 秒后才触发热重载。
@@ -17,15 +15,15 @@ import java.util.Locale;
 @Slf4j
 public class PluginWatcherService {
 
-    private final Pf4jPluginManager pf4jPluginManager;
+    private final PluginReloadCoordinator reloadCoordinator;
     private final Path watchDir;
     private final ScheduledExecutorService debounceScheduler = Executors.newSingleThreadScheduledExecutor();
     private final Map<Path, ScheduledFuture<?>> pendingTasks = new ConcurrentHashMap<>();
     private final WatchService watchService;
     private volatile boolean running = true;
 
-    public PluginWatcherService(Pf4jPluginManager pf4jPluginManager, Path watchDir) throws Exception {
-        this.pf4jPluginManager = pf4jPluginManager;
+    public PluginWatcherService(PluginReloadCoordinator reloadCoordinator, Path watchDir) throws Exception {
+        this.reloadCoordinator = reloadCoordinator;
         this.watchDir = watchDir;
         this.watchService = FileSystems.getDefault().newWatchService();
     }
@@ -51,8 +49,15 @@ public class PluginWatcherService {
     private void watchLoop() {
         while (running) {
             WatchKey key;
-            try { key = watchService.poll(5, TimeUnit.SECONDS); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            try {
+                key = watchService.poll(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (ClosedWatchServiceException e) {
+                // Normal @PreDestroy shutdown: close() wakes the blocking poll.
+                break;
+            }
             if (key == null) continue;
 
             for (WatchEvent<?> event : key.pollEvents()) {
@@ -79,7 +84,7 @@ public class PluginWatcherService {
             try {
                 log.info("[PluginWatcher] File stable, reloading: {}", changedFile);
                 pendingTasks.remove(changedFile);
-                pf4jPluginManager.reloadAllPlugins();
+                reloadCoordinator.reloadAllPlugins();
             } catch (Exception e) {
                 log.error("[PluginWatcher] Reload failed", e);
             }

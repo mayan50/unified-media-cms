@@ -1,0 +1,14 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: unified-media-cms-cache
+    ports:
+      - "127.0.0.1:16379:6379"
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 2s
+      retries: 3
+    # 缓存不是权威资料；本地无需持久卷，无密码且仅绑定 loopback。

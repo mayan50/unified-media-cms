@@ -1,19 +1,17 @@
 package com.unifiedmedia.cms.pipeline.executor.strategies;
 
-import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageConnection;
 import com.unifiedmedia.cms.pipeline.core.MediaFormat;
 import com.unifiedmedia.cms.pipeline.core.VfsFile;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.file.Files;
-import java.util.Locale;
 import java.nio.file.Path;
-import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.Locale;
 
 /**
- * 策略共用工具 — 路径解析、文件名提取、VfsFile 构建、沙盒清理。
+ * 无状态策略辅助 — 路径解析、文件名提取、VfsFile 构建；不管理资源生命周期。
  * <p>
  * 三个策略（Vfs/Http/Sandbox）共用这些方法，避免重复代码。
  */
@@ -23,24 +21,17 @@ public final class VfsFileUtils {
     private VfsFileUtils() {}
 
     /**
-     * 拼接本地绝对路径：basePath + relativePath。
+     * 本地资源保留实际绝对路径；远端不虚构本地路径。
      */
-    public static String resolveLocalPath(StorageNode node, String relativePath) {
-        String basePath = node.getBasePath();
-        if (basePath == null || basePath.isBlank()) basePath = "/";
-        return basePath.endsWith("/") ? basePath + relativePath : basePath + "/" + relativePath;
+    public static String resolveLocalPath(StorageConnection node, String path) {
+        return "LOCAL".equals(node.getProviderType()) ? com.unifiedmedia.cms.pipeline.storage.StoragePaths.resource(node, path) : null;
     }
 
     /**
-     * 解析绝对路径 — 绝对路径直接返回，相对路径拼接 basePath。
+     * 仅接收明确的本地绝对路径。
      */
-    public static Path resolveAbsolutePath(StorageNode node, String path) {
-        if (path == null) throw new IllegalArgumentException("path 不能为空");
-        Path p = Path.of(path);
-        if (p.isAbsolute()) return p;
-        String basePath = node.getBasePath();
-        if (basePath == null || basePath.isBlank()) return p;
-        return Path.of(basePath).resolve(path);
+    public static Path resolveAbsolutePath(StorageConnection node, String path) {
+        return com.unifiedmedia.cms.pipeline.storage.StoragePaths.local(path);
     }
 
     /**
@@ -52,17 +43,6 @@ public final class VfsFileUtils {
             if (parent != null) Files.createDirectories(parent);
         } catch (Exception e) {
             throw new RuntimeException("创建目标目录失败: " + filePath.getParent(), e);
-        }
-    }
-
-    /**
-     * 安全清理临时文件 — 只删除沙盒目录下的文件，不删用户源文件。
-     */
-    public static void cleanupSandboxFile(Path file) {
-        if (file == null) return;
-        String pathStr = file.toString();
-        if (pathStr.startsWith("/tmp/unified-media-cms/")) {
-            try { Files.deleteIfExists(file); } catch (Exception ignored) {}
         }
     }
 
@@ -105,13 +85,13 @@ public final class VfsFileUtils {
     /**
      * 构建落盘结果 VfsFile。
      */
-    public static VfsFile buildResult(StorageNode node, String relativePath,
+    public static VfsFile buildResult(StorageConnection node, String relativePath,
                                        String fileName, String mimeType,
                                        MediaFormat format, Long size) {
         return VfsFile.builder()
                 .storageNodeId(node.getId())
                 .providerType(node.getProviderType())
-                .remotePath(relativePath)
+                .remotePath(com.unifiedmedia.cms.pipeline.storage.StoragePaths.resource(node, relativePath))
                 .localPath(resolveLocalPath(node, relativePath))
                 .fileName(fileName)
                 .mimeType(mimeType)

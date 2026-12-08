@@ -21,6 +21,7 @@ public enum MediaFormat {
     EPUB("EPUB", "application/epub+zip", MediaCategory.BOOK),
     MOBI("MOBI", "application/x-mobipocket-ebook", MediaCategory.BOOK),
     AZW3("AZW3", "application/vnd.amazon.mobi8-ebook", MediaCategory.BOOK),
+    AZW("AZW", "application/vnd.amazon.ebook", MediaCategory.BOOK),
     CBZ("CBZ", "application/x-cbz", MediaCategory.BOOK),
     CBR("CBR", "application/x-cbr", MediaCategory.BOOK),
 
@@ -51,6 +52,7 @@ public enum MediaFormat {
     WAV("WAV", "audio/wav", MediaCategory.AUDIO),
     OGG("OGG", "audio/ogg", MediaCategory.AUDIO),
     M4A("M4A", "audio/x-m4a", MediaCategory.AUDIO),
+    M4B("M4B", "audio/mp4", MediaCategory.AUDIO),
     APE("APE", "audio/ape", MediaCategory.AUDIO),
 
     // ====== 图片 (IMAGE) ======
@@ -90,14 +92,14 @@ public enum MediaFormat {
     }
 
     /**
-     * 从文件扩展名推断格式。支持传入纯扩展名（如 "txt"、".txt"）或完整路径。
+     * 从文件扩展名推断格式。支持传入纯扩展名（如 "txt"、".txt"）、完整文件名或完整路径。
      */
     public static MediaFormat fromExtension(String extension) {
         if (extension == null || extension.isBlank()) return UNKNOWN;
-        // 如果传入的是完整路径，先提取最后一个点之后的扩展名
-        if (extension.contains("/") || extension.contains("\\")) {
-            int lastDot = extension.lastIndexOf('.');
-            if (lastDot < 0 || lastDot < extension.lastIndexOf('/')) return UNKNOWN;
+        // 提取最后一个点之后的扩展名（支持完整文件名和路径）
+        int lastDot = extension.lastIndexOf('.');
+        int lastSlash = Math.max(extension.lastIndexOf('/'), extension.lastIndexOf('\\'));
+        if (lastDot > 0 && lastDot > lastSlash) {
             extension = extension.substring(lastDot + 1);
         }
         String ext = extension.replace(".", "").toUpperCase();

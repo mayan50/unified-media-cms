@@ -1,6 +1,6 @@
 package com.unifiedmedia.cms.pipeline.executor.strategies;
 
-import com.unifiedmedia.cms.entity.StorageNode;
+import com.unifiedmedia.cms.pipeline.core.StorageConnection;
 import com.unifiedmedia.cms.pipeline.core.*;
 import com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry;
 import com.unifiedmedia.cms.repository.StorageNodeRepository;
@@ -21,7 +21,7 @@ import java.util.UUID;
  * <ul>
  *   <li>NONE — 不做物理传输，DB 记录指向源节点</li>
  *   <li>COPY — 下载源文件 → 上传目标节点，源文件保留</li>
- *   <li>MOVE — 下载源文件 → 上传目标节点 → 删除源文件</li>
+ *   <li>原文件 MOVE 由 SourceMovePublication 协调，策略不得提前删除来源</li>
  * </ul>
  * <p>
  * <b>sourceFileAction 作用范围：</b>仅对 ORIGINAL_SOURCE 角色生效。
@@ -35,6 +35,7 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
     private final VfsUriResolverImpl uriResolver;
     private final StorageAdapterRegistry adapterRegistry;
     private final StorageNodeRepository storageNodeRepository;
+    private final com.unifiedmedia.cms.pipeline.spi.TemporaryFileService temporaryFiles;
 
     @Override
     public boolean supports(String source) {
@@ -42,10 +43,10 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
     }
 
     @Override
-    public VfsFile transfer(VfsSaveCommand cmd, StorageNode targetNode, String relativePath) {
+    public VfsFile transfer(VfsSaveCommand cmd, StorageConnection targetNode, String relativePath) {
         VfsFile sourceFile = uriResolver.resolve(cmd.source());
         if (sourceFile == null) {
-            throw new IllegalArgumentException("无法解析 VFS URI: " + cmd.source());
+            throw new IllegalArgumentException("无法解析 VFS URI: " + cmd.safeSourceDescription());
         }
 
         UUID sourceNodeId = sourceFile.getStorageNodeId();
@@ -55,7 +56,7 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
         if (!sourceNodeId.equals(targetNodeId) && isSourceFileNone(cmd)) {
             log.info("[VfsUriTransfer] SourceFileAction=NONE, cross-node: skip transfer. " +
                      "DB record points to source node {} / {}", sourceNodeId, sourceFile.getRemotePath());
-            StorageNode sourceNode = findSourceNode(sourceNodeId);
+            StorageConnection sourceNode = findSourceNode(sourceNodeId);
 
             // 获取文件大小：如果 sourceFile 没有 size，通过 adapter 下载获取
             Long fileSize = sourceFile.getSize();
@@ -75,7 +76,15 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
                     .build();
         }
 
-        if (sourceNodeId.equals(targetNodeId)) {
+        StorageConnection sourceNode = findSourceNode(sourceNodeId);
+        if (cmd.sourceFileAction() == SourceFileAction.MOVE && (Boolean.TRUE.equals(sourceNode.getIsReadonly())
+                || Boolean.TRUE.equals(sourceNode.getIsMaintaining()))) throw new IllegalStateException("源连接只读或正在维护，不能移动");
+        // LOCAL 节点不再代表文件夹。不同节点也在同一宿主文件系统上；走本地原语，
+        // 包括 same-file 保护，避免 COPY→DELETE 把同一个实际文件误删。
+        if (!sourceNodeId.equals(targetNodeId) && "LOCAL".equals(sourceNode.getProviderType()) && "LOCAL".equals(targetNode.getProviderType())) {
+            return sameNodeTransfer(sourceFile, targetNode, relativePath, cmd);
+        }
+        if (sourceNodeId.equals(targetNodeId) || sameRemoteConnection(sourceNode, targetNode)) {
             return sameNodeTransfer(sourceFile, targetNode, relativePath, cmd);
         } else {
             return crossNodeTransfer(sourceFile, targetNode, relativePath, cmd);
@@ -102,7 +111,7 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
      * sourceFileAction 仅对 ORIGINAL_SOURCE 角色生效。
      * 其他角色（EPUB、COVER 等）始终使用 MOVE（即 adapter.rename）。
      */
-    private VfsFile sameNodeTransfer(VfsFile sourceFile, StorageNode node,
+    private VfsFile sameNodeTransfer(VfsFile sourceFile, StorageConnection node,
                                       String relativePath, VfsSaveCommand cmd) {
         // 判断是否使用 sourceFileAction — 仅 ORIGINAL_SOURCE 角色生效
         boolean isSourceFile = cmd.targetRole() == AssetRole.ORIGINAL_SOURCE;
@@ -112,17 +121,24 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
 
         StorageAdapter adapter = adapterRegistry.getAdapter(node.getProviderType());
         String oldPath = sourceFile.getRemotePath();
+        if (action != SourceFileAction.NONE &&
+                com.unifiedmedia.cms.pipeline.storage.StoragePaths.resource(node, oldPath).equals(
+                        com.unifiedmedia.cms.pipeline.storage.StoragePaths.resource(node, relativePath))) {
+            if (!adapter.exists(node, oldPath)) throw new IllegalStateException("源文件不存在，不能完成文件整理");
+            return VfsFileUtils.buildResult(node, oldPath, sourceFile.getFileName(),
+                    sourceFile.getMimeType(), sourceFile.getFormat(), sourceFile.getSize());
+        }
 
         switch (action) {
             case NONE -> {
                 // 不执行任何文件操作，数据库记录指向源文件原始路径
                 log.info("[VfsUriTransfer] SourceFileAction=NONE, no file operation. DB record points to: {}", oldPath);
-                Path sourceAbsPath = VfsFileUtils.resolveAbsolutePath(node, oldPath);
+                String sourceLocalPath = VfsFileUtils.resolveLocalPath(node, oldPath);
                 return VfsFile.builder()
                         .storageNodeId(node.getId())
                         .providerType(node.getProviderType())
                         .remotePath(oldPath)
-                        .localPath(sourceFile.getLocalPath() != null ? sourceFile.getLocalPath() : sourceAbsPath.toString())
+                        .localPath(sourceLocalPath)
                         .fileName(sourceFile.getFileName())
                         .mimeType(sourceFile.getMimeType())
                         .format(sourceFile.getFormat())
@@ -134,15 +150,18 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
                 log.info("[VfsUriTransfer] SourceFileAction=COPY: {} -> {}", oldPath, relativePath);
             }
             case MOVE -> {
+                if (isSourceFile) throw new IllegalStateException("原文件移动必须通过已提交的发布边界执行");
                 adapter.rename(node, oldPath, relativePath);
                 log.info("[VfsUriTransfer] SourceFileAction=MOVE: {} -> {}", oldPath, relativePath);
             }
             case HARDLINK -> {
-                adapter.hardlink(node, oldPath, relativePath);
+                try { adapter.hardlink(node, oldPath, relativePath); }
+                catch (UnsupportedOperationException e) { adapter.copyTo(node, oldPath, relativePath); }
                 log.info("[VfsUriTransfer] SourceFileAction=HARDLINK: {} -> {}", oldPath, relativePath);
             }
             case SYMLINK -> {
-                adapter.symlink(node, oldPath, relativePath);
+                try { adapter.symlink(node, oldPath, relativePath); }
+                catch (UnsupportedOperationException e) { adapter.copyTo(node, oldPath, relativePath); }
                 log.info("[VfsUriTransfer] SourceFileAction=SYMLINK: {} -> {}", oldPath, relativePath);
             }
         }
@@ -159,17 +178,19 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
     /**
      * 跨节点传输：下载源文件 → 上传到目标节点 → 清理临时文件。
      * <p>
-     * 如果 sourceFileAction=MOVE 且角色为 ORIGINAL_SOURCE，传输后删除源节点上的文件。
-     * 其他情况（COPY/非源文件角色）保留源文件。
+     * 原文件 MOVE 必须走发布提交边界；本方法只传输并保留源文件。
      * <p>
      * 安全性：只清理沙盒目录下的临时文件；源文件删除仅在 MOVE 模式下执行。
      */
-    private VfsFile crossNodeTransfer(VfsFile sourceFile, StorageNode targetNode,
+    private VfsFile crossNodeTransfer(VfsFile sourceFile, StorageConnection targetNode,
                                        String relativePath, VfsSaveCommand cmd) {
         StorageAdapter sourceAdapter = adapterRegistry.getAdapter(sourceFile.getProviderType());
         StorageAdapter targetAdapter = adapterRegistry.getAdapter(targetNode.getProviderType());
 
-        StorageNode sourceNode = findSourceNode(sourceFile.getStorageNodeId());
+        StorageConnection sourceNode = findSourceNode(sourceFile.getStorageNodeId());
+
+        if (cmd.targetRole()==AssetRole.ORIGINAL_SOURCE && cmd.sourceFileAction()==SourceFileAction.MOVE)
+            throw new IllegalStateException("原文件移动必须通过已提交的发布边界执行");
 
         // 1. 下载到临时沙盒
         Path tempFile = sourceAdapter.downloadToSandbox(sourceNode, sourceFile, "cross-node-transfer");
@@ -183,30 +204,23 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
             fileSize = sourceFile.getSize() != null ? sourceFile.getSize() : 0L;
         }
 
-        // 3. 上传到目标节点
-        targetAdapter.uploadFromSandbox(targetNode, tempFile, relativePath);
-
-        // 4. 安全清理临时文件
-        VfsFileUtils.cleanupSandboxFile(tempFile);
-
-        // 5. 如果是 MOVE 模式 + ORIGINAL_SOURCE 角色，删除源节点上的文件
-        if (cmd.targetRole() == AssetRole.ORIGINAL_SOURCE && cmd.sourceFileAction() == SourceFileAction.MOVE) {
-            try {
-                sourceAdapter.delete(sourceNode, sourceFile.getRemotePath());
-                log.info("[VfsUriTransfer] SourceFileAction=MOVE, deleted source file: node={} / {}",
-                        sourceNode.getName(), sourceFile.getRemotePath());
-            } catch (Exception e) {
-                log.warn("[VfsUriTransfer] Failed to delete source file after MOVE: node={} / {}",
-                        sourceNode.getName(), sourceFile.getRemotePath(), e);
-            }
+        String displayName=VfsFileUtils.extractFileName(relativePath);
+        // 3. 上传结束（含失败）释放登记副本；本地原文件未知于临时服务，不会误删。
+        try {
+            relativePath=targetAdapter.publishFromSandbox(targetNode, tempFile, relativePath);
+        } finally {
+            var cleanup = temporaryFiles.releaseFile(tempFile);
+            if (!cleanup.complete()) log.warn("[VfsUriTransfer] 临时副本清理失败，保留登记待重试");
         }
+
+        // Original MOVE is coordinated outside this transfer-only boundary, after DB commit.
 
         log.info("[VfsUriTransfer] Cross-node: {} -> node {} / {}, size={}, action={}",
                 sourceFile.getRemotePath(), targetNode.getName(), relativePath, fileSize,
                 cmd.sourceFileAction());
 
         return VfsFileUtils.buildResult(targetNode, relativePath,
-                VfsFileUtils.extractFileName(relativePath),
+                displayName,
                 sourceFile.getMimeType(), sourceFile.getFormat(), fileSize);
     }
 
@@ -214,9 +228,22 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
     //  辅助方法
     // ═══════════════════════════════════════
 
-    private StorageNode findSourceNode(UUID nodeId) {
+    private StorageConnection findSourceNode(UUID nodeId) {
         return storageNodeRepository.findById(nodeId)
                 .orElseThrow(() -> new IllegalStateException("源存储节点不存在: " + nodeId));
+    }
+
+    private static boolean sameRemoteConnection(StorageConnection source, StorageConnection target) {
+        if (!java.util.Objects.equals(source.getProviderType(), target.getProviderType())) return false;
+        var a = source.getConfig();
+        var b = target.getConfig();
+        return switch (source.getProviderType()) {
+            case "WEBDAV" -> a.get("url") != null && java.util.Objects.equals(a.get("url"), b.get("url"));
+            case "S3", "MINIO" -> a.get("bucket") != null && java.util.Objects.equals(a.get("bucket"), b.get("bucket"))
+                    && java.util.Objects.equals(a.get("endpoint"), b.get("endpoint"))
+                    && java.util.Objects.equals(a.get("region"), b.get("region"));
+            default -> false;
+        };
     }
 
     /**
@@ -224,12 +251,12 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
      * <p>
      * 仅在 sourceFileAction=NONE 模式下使用，因为此时不传输文件但 DB 需要记录 fileSize。
      */
-    private Long probeFileSize(StorageNode sourceNode, VfsFile sourceFile) {
+    private Long probeFileSize(StorageConnection sourceNode, VfsFile sourceFile) {
+        Path tempFile = null;
         try {
             StorageAdapter adapter = adapterRegistry.getAdapter(sourceNode.getProviderType());
-            Path tempFile = adapter.downloadToSandbox(sourceNode, sourceFile, "probe-size");
+            tempFile = adapter.downloadToSandbox(sourceNode, sourceFile, "probe-size");
             long size = Files.size(tempFile);
-            VfsFileUtils.cleanupSandboxFile(tempFile);
             log.debug("[VfsUriTransfer] Probed file size: node={}, path={}, size={}",
                     sourceNode.getName(), sourceFile.getRemotePath(), size);
             return size;
@@ -237,6 +264,8 @@ public class VfsUriTransferStrategy implements VfsTransferStrategy {
             log.warn("[VfsUriTransfer] Failed to probe file size: node={}, path={}",
                     sourceNode.getName(), sourceFile.getRemotePath(), e);
             return null;
+        } finally {
+            temporaryFiles.releaseFile(tempFile);
         }
     }
 }

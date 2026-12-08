@@ -8,8 +8,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 @Entity
-@Table(name = "media_ratings",
-       uniqueConstraints = @UniqueConstraint(columnNames = {"asset_id", "source_platform"}))
+@Table(name = "media_ratings")
 @Data
 @EqualsAndHashCode(callSuper = true)
 @SuperBuilder
@@ -19,6 +18,7 @@ public class MediaRating extends BaseTimedEntity {
 
     @Column(name = "asset_id", nullable = false)
     private UUID assetId;
+    @Column(name="content_version_id") private UUID contentVersionId;
 
     @Column(name = "source_platform", nullable = false, length = 50)
     private String sourcePlatform;

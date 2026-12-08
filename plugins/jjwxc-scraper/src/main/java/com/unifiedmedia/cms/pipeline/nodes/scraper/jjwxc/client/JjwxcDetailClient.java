@@ -36,9 +36,14 @@ public class JjwxcDetailClient {
     private static final int MAX_REVIEWS = 5;
 
     private final JjwxcHttpClient httpClient;
+    private final com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache cache;
 
     public JjwxcDetailClient(JjwxcHttpClient httpClient) {
+        this(httpClient, com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache.none());
+    }
+    public JjwxcDetailClient(JjwxcHttpClient httpClient, com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache cache) {
         this.httpClient = httpClient;
+        this.cache = java.util.Objects.requireNonNull(cache);
     }
 
     /**
@@ -50,35 +55,84 @@ public class JjwxcDetailClient {
     public static class DetailResult {
         private final ScrapeCandidate candidate;
         private final MergedDetail detail;
+        private final boolean complete;
+        private final List<String> warnings;
 
         public DetailResult(ScrapeCandidate candidate, MergedDetail detail) {
+            this(candidate, detail, false);
+        }
+        public DetailResult(ScrapeCandidate candidate, MergedDetail detail, boolean complete) {
+            this(candidate,detail,complete,List.of());
+        }
+        public DetailResult(ScrapeCandidate candidate, MergedDetail detail, boolean complete,List<String> warnings) {
             this.candidate = candidate;
             this.detail = detail;
+            this.complete = complete;
+            this.warnings=List.copyOf(warnings);
         }
 
         public ScrapeCandidate getCandidate() { return candidate; }
         public MergedDetail getDetail() { return detail; }
+        public boolean isComplete() { return complete; }
+        public List<String> getWarnings() {return warnings;}
     }
+    // 缓存源站详情本体，不缓存调用者搜索种子的 fallback（否则相同 ID 不同种子会串数据）。
+    public record CachedDetail(MergedDetail detail, boolean complete,List<String> warnings) {
+        public CachedDetail {warnings=warnings==null?List.of():List.copyOf(warnings);}
+    }
+    private static final ObjectMapper DETAIL_MAPPER = new ObjectMapper()
+            .setVisibility(com.fasterxml.jackson.annotation.PropertyAccessor.ALL, com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.NONE)
+            .setVisibility(com.fasterxml.jackson.annotation.PropertyAccessor.FIELD, com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility.ANY);
 
     /**
      * 获取作品详情，合并 PC + wap + 评分 三源数据。
      * 返回 DetailResult，同时包含 ScrapeCandidate 和 MergedDetail。
      */
     public DetailResult fetchDetail(ScrapeCandidate candidate) {
+        if (httpClient.hasAuthentication()) return fetchDetailUncached(candidate);
+        com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache.Lookup lookup;
+        try {
+            String label = firstNonBlank(candidate.title(), "晋江作品详情");
+            lookup = new com.unifiedmedia.cms.pipeline.spi.MetadataLookupCache.Lookup("jjwxc", "detail", "jjwxc-detail-3",
+                    Map.of("novelId", candidate.externalId()), label);
+        } catch (IllegalArgumentException | NullPointerException e) { return fetchDetailUncached(candidate); }
+        CachedDetail loaded = cache.getOrLoad(lookup, com.unifiedmedia.cms.pipeline.spi.MetadataJsonCodecs.<CachedDetail>of(
+                DETAIL_MAPPER::writeValueAsString,
+                json -> DETAIL_MAPPER.readValue(json, new com.fasterxml.jackson.core.type.TypeReference<CachedDetail>() {}),
+                value -> value.complete() && value.detail().getTitle() != null
+                        && !value.detail().getTitle().isBlank()),
+                () -> { var result = fetchDetailUncached(candidate); return new CachedDetail(result.getDetail(), result.isComplete(),result.getWarnings()); });
+        MergedDetail detail = loaded.detail();
+        return new DetailResult(new ScrapeCandidate("jjwxc", candidate.externalId(),
+                firstNonBlank(detail.getTitle(), candidate.title()), firstNonBlank(detail.getSummary(), candidate.summary()),
+                firstNonBlank(detail.getCoverUrl(), candidate.coverUrl()), firstNonEmpty(detail.getAuthors(), candidate.authors()),
+                firstNonEmpty(detail.getTags(), candidate.tags()), detail.getExtra()), detail, loaded.complete(),loaded.warnings());
+    }
+
+    private DetailResult fetchDetailUncached(ScrapeCandidate candidate) {
         String novelId = candidate.externalId();
         if (novelId == null || novelId.isBlank()) {
             return new DetailResult(candidate, new MergedDetail());
         }
 
         MergedDetail detail = new MergedDetail();
+        boolean complete = true;
+        int coreResponses=0;
+        var warnings=new ArrayList<String>();
+        com.unifiedmedia.cms.pipeline.spi.MetadataSourceException firstFailure=null;
 
         // 1. PC 详情页（封面 + 连载日期）
         try {
             String pcUrl = PC_BOOK_URL + "?novelid=" + novelId;
             String pcHtml = httpClient.fetchHtml(pcUrl);
             PcDetailParser.parse(pcHtml, detail);
+            coreResponses++;
         } catch (Exception e) {
-            log.warn("[JjwxcDetail] PC detail fetch failed for novelId={}: {}", novelId, e.getMessage());
+            firstFailure=safeFailure(e);
+            if(!firstFailure.retryable()) throw firstFailure;
+            warnings.add("PC详情："+firstFailure.getMessage());
+            complete = false;
+            log.warn("[JjwxcDetail] PC detail fetch failed: {}", e.getClass().getSimpleName());
         }
 
         // 2. wap 详情页（一句话简介 + 主角配角等）
@@ -86,15 +140,27 @@ public class JjwxcDetailClient {
             String wapUrl = WAP_BOOK_URL + "/" + novelId;
             String wapHtml = httpClient.fetchHtml(wapUrl);
             WapDetailParser.parse(wapHtml, detail);
+            coreResponses++;
         } catch (Exception e) {
-            log.warn("[JjwxcDetail] WAP detail fetch failed for novelId={}: {}", novelId, e.getMessage());
+            var failure=safeFailure(e);
+            if(!failure.retryable()) throw failure;
+            if(firstFailure==null) firstFailure=failure;
+            warnings.add("手机版详情："+failure.getMessage());
+            complete = false;
+            log.warn("[JjwxcDetail] WAP detail fetch failed: {}", e.getClass().getSimpleName());
         }
+
+        if(coreResponses==0) throw firstFailure;
 
         // 3. 评分 JSONP 接口（评分 + 评论）
         try {
             fetchReview(novelId, detail);
         } catch (Exception e) {
-            log.warn("[JjwxcDetail] Review fetch failed for novelId={}: {}", novelId, e.getMessage());
+            var failure=safeFailure(e);
+            if(failure.getReason()==com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INTERRUPTED) throw failure;
+            warnings.add("评分与评论："+failure.getMessage());
+            complete = false;
+            log.warn("[JjwxcDetail] Review fetch failed: {}", e.getClass().getSimpleName());
         }
 
         // 4. extraData — 仅保留源站特有且值得持久化的字段
@@ -112,7 +178,18 @@ public class JjwxcDetailClient {
         ScrapeCandidate merged = new ScrapeCandidate("jjwxc", novelId, title, summary, coverUrl,
                 authors, tags, detail.getExtra());
 
-        return new DetailResult(merged, detail);
+        return new DetailResult(merged, detail, complete,warnings);
+    }
+
+    private static com.unifiedmedia.cms.pipeline.spi.MetadataSourceException safeFailure(Exception failure) {
+        if(failure instanceof InterruptedException || Thread.currentThread().isInterrupted()) {
+            Thread.currentThread().interrupt();
+            return new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.INTERRUPTED);
+        }
+        if(failure instanceof com.unifiedmedia.cms.pipeline.spi.MetadataSourceException typed) return typed;
+        return new com.unifiedmedia.cms.pipeline.spi.MetadataSourceException(failure instanceof java.net.SocketTimeoutException
+                ?com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.TIMEOUT
+                :com.unifiedmedia.cms.pipeline.spi.MetadataSourceException.Reason.REQUEST_FAILED);
     }
 
     // ────────────────── 评分获取 ──────────────────
@@ -124,12 +201,12 @@ public class JjwxcDetailClient {
         // 去掉 JSONP 包装：novelreviewCallback({...})
         int start = jsonp.indexOf('(');
         int end = jsonp.lastIndexOf(')');
-        if (start < 0 || end < 0 || end <= start) return;
+        if (start < 0 || end < 0 || end <= start) throw new IllegalStateException("评分来源响应不完整");
 
         String json = jsonp.substring(start + 1, end);
         JsonNode root = MAPPER.readTree(json);
 
-        if (root.path("status").asInt(0) != 200) return;
+        if (root.path("status").asInt(0) != 200) throw new IllegalStateException("评分来源响应失败");
 
         JsonNode scoreData = root.path("data").path("scoreData");
 

@@ -5,5 +5,6 @@ import lombok.Data;
 @Data
 public class PluginReloadResponse {
     private String status;
-    private int nodesAdded;
+    private int pluginCount;
+    private int capabilityCount;
 }

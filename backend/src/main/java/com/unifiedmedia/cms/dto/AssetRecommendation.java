@@ -19,4 +19,10 @@ public class AssetRecommendation {
     private String coverUrl;
 
     private String mediaType;
+    private String authors;
+    @JsonSerialize(using = VfsUriSerializer.class)
+    private String coverProxyUrl;
+    private java.util.List<Reason> reasons;
+
+    public record Reason(String kind, String value) {}
 }

@@ -1,0 +1,13 @@
+# Caddy 自动 HTTPS 反向代理参考配置（原生支持 WebSocket 与 X-Forwarded-*）
+books.example.com {
+    request_body {
+        max_size 600MB
+    }
+    reverse_proxy 127.0.0.1:8090 {
+        header_up -Forwarded
+        header_up -X-Real-IP
+        header_up -X-Forwarded-Port
+        header_up -X-Forwarded-Prefix
+        header_up -X-Forwarded-Ssl
+    }
+}

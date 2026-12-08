@@ -20,6 +20,9 @@ import java.util.UUID;
 public class AssetSummaryDTO {
     private UUID id;
     private String title;
+    private String readingStatus;
+    /** System creation time, not publication year or last metadata update. */
+    private java.time.LocalDateTime createdAt;
 
     @JsonSerialize(using = VfsUriSerializer.class)
     private String coverUrl;
@@ -29,6 +32,9 @@ public class AssetSummaryDTO {
 
     /** 作者姓名，逗号分隔 */
     private String authors;
+    /** Separate names for exact author filters and related-work evidence. */
+    private List<String> authorNames;
+    private String seriesName;
 
     /** 字数（如 185107） */
     private Long wordCount;
@@ -45,4 +51,8 @@ public class AssetSummaryDTO {
     /** 封面代理 URL（优先于 coverUrl，走 VFS 代理体系） */
     @JsonSerialize(using = VfsUriSerializer.class)
     private String coverProxyUrl;
+
+    /** 书卡直达阅读所需的首选可读文件（按在线阅读格式集与上次阅读进度计算；无可读文件时为 null）。 */
+    public record ReadableFile(UUID fileId, String format) {}
+    private ReadableFile readableFile;
 }

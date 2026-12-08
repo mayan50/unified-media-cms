@@ -51,9 +51,12 @@ public class SysOpsService {
     private final AssetAttachmentRepository attachmentRepository;
     private final StorageNodeRepository storageNodeRepository;
     private final TrashFileRepository trashFileRepository;
+    private final com.unifiedmedia.cms.content.TrashReclamation reclamation;
     private final PipelineTaskRepository pipelineTaskRepository;
     private final WebSocketOpsEventPublisher opsEventPublisher;
     private final ObjectMapper objectMapper;
+    private final com.unifiedmedia.cms.pipeline.storage.StorageAdapterRegistry adapterRegistry;
+    private final com.unifiedmedia.cms.content.ManagedResourceCleanup resourceCleanup;
 
     /** 文件拷贝 buffer 大小：8MB */
     private static final int COPY_BUFFER_SIZE = 8 * 1024 * 1024;
@@ -81,6 +84,7 @@ public class SysOpsService {
      */
     @Transactional
     public SysOpsJob createStorageMigrationJob(UUID sourceNodeId, UUID targetNodeId, String scope) {
+        requireExplicitMigrationDestination();
         StorageNode source = storageNodeRepository.findById(sourceNodeId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Source node not found: " + sourceNodeId));
@@ -230,6 +234,12 @@ public class SysOpsService {
 
         log.info("[SysOps] Created STORAGE_MIGRATE job {}, scope={}, {} tasks", job.getId(), effectiveScope, tasks.size());
         return job;
+    }
+
+    /** 旧调用没有目标目录；在生成 Job 或设置维护标志之前拒绝，不猜测落盘位置。 */
+    private static void requireExplicitMigrationDestination() {
+        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "存储迁移暂不可用：取消根目录后需要明确目标目录及重名处理规则，请先使用整理流程");
     }
 
     /**
@@ -448,8 +458,11 @@ public class SysOpsService {
         StorageNode targetNode = storageNodeRepository.findById(targetNodeId)
                 .orElseThrow(() -> new IllegalArgumentException("Target node not found: " + targetNodeIdStr));
 
-        String sourcePath = resolveBasePath(sourceNode) + "/" + relativePath;
-        String targetPath = resolveBasePath(targetNode) + "/" + relativePath;
+        String sourcePath = com.unifiedmedia.cms.pipeline.storage.StoragePaths.resource(sourceNode, relativePath);
+        Object destination = payload.get("targetDirectory");
+        if (!(destination instanceof String directory) || directory.isBlank()) throw new IllegalStateException("迁移任务必须指定目标目录");
+        String targetPath = com.unifiedmedia.cms.pipeline.storage.StoragePaths.join(targetNode, directory,
+                com.unifiedmedia.cms.pipeline.executor.strategies.VfsFileUtils.extractFileName(relativePath));
 
         // Step 1: 物理 Copy（带中断检查）
         log.info("[SysOps] Step 1/3: Copying '{}' from '{}' to '{}'",
@@ -575,30 +588,17 @@ public class SysOpsService {
      * 定时 GC：每天凌晨 3 点清理 trash_files。
      */
     @org.springframework.scheduling.annotation.Scheduled(cron = "0 0 3 * * ?")
-    @Transactional
     public void scheduledTrashCleanup() {
-        List<TrashFile> pendingTrash = trashFileRepository.findByStatus(TRASH_STATUS_PENDING);
-        if (pendingTrash.isEmpty()) return;
-
-        log.info("[SysOps] Starting scheduled trash cleanup, {} files pending", pendingTrash.size());
-        int deleted = 0;
-        int failed = 0;
-
-        for (TrashFile trash : pendingTrash) {
-            try {
-                Path filePath = Path.of(trash.getFilePath());
-                if (Files.exists(filePath)) {
-                    Files.delete(filePath);
-                }
-                trashFileRepository.markDeleted(trash.getId());
-                deleted++;
-            } catch (Exception e) {
-                log.warn("[SysOps] Failed to delete trash file: {}", trash.getFilePath(), e);
-                failed++;
-            }
+        int deleted=0,failed=0;
+        // Stable keyset pagination avoids skipped rows while successful entries leave PENDING.
+        java.util.UUID after=new java.util.UUID(0,0);
+        while(true) {
+            var ids=trashFileRepository.pendingAfter(after,100);
+            if(ids.isEmpty())break;
+            for(var id:ids)try{if(reclamation.reclaim(id))deleted++;}catch(RuntimeException failure){failed++;}
+            after=ids.get(ids.size()-1);
         }
-
-        log.info("[SysOps] Scheduled trash cleanup completed: deleted={}, failed={}", deleted, failed);
+        log.info("资源回收完成：删除={}，失败={}",deleted,failed);
     }
 
     /**
@@ -671,12 +671,6 @@ public class SysOpsService {
         }
     }
 
-    private String resolveBasePath(StorageNode node) {
-        if (node.getBasePath() != null && !node.getBasePath().isBlank()) {
-            return node.getBasePath();
-        }
-        return "/";
-    }
 
     private List<Asset> findAssetsWithLegacyCovers() {
         // TODO: 实现

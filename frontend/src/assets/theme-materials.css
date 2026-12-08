@@ -1,0 +1,25 @@
+/* Material is orthogonal to the shared light/dark palette. Only major surfaces
+   blur; dense tables and nested cards stay legible without stacked filters. */
+html[data-material="frosted"],html[data-material="liquid"]{
+  --material-wash:radial-gradient(ellipse at 10% 6%,rgba(46,196,182,.11),transparent 52%),radial-gradient(ellipse at 88% 84%,rgba(212,162,89,.08),transparent 50%);
+  --material-edge:rgba(255,255,255,.09);
+  --material-inset:inset 0 1px 0 rgba(255,255,255,.07);
+}
+html[data-theme="light"][data-material="frosted"],html[data-theme="light"][data-material="liquid"]{
+  --material-wash:radial-gradient(ellipse at 10% 6%,rgba(15,118,110,.09),transparent 52%),radial-gradient(ellipse at 88% 84%,rgba(176,125,43,.08),transparent 50%);
+  --material-edge:rgba(255,255,255,.78);
+  --material-inset:inset 0 1px 0 rgba(255,255,255,.92);
+}
+html:not([data-material="classic"])[data-material] :is(.v-application,.app-main){background-image:var(--material-wash);background-attachment:fixed}
+html:is([data-material="frosted"],[data-material="liquid"]) .workspace-layout{background:transparent}
+@supports (backdrop-filter:blur(16px)){
+  html[data-material="frosted"] :is(.v-app-bar,.v-navigation-drawer,.workspace-sidebar){background:rgba(var(--v-theme-surface),.84)!important;backdrop-filter:blur(20px) saturate(120%);border-color:var(--material-edge)!important;box-shadow:var(--material-inset)}
+  html[data-material="liquid"] :is(.v-app-bar,.v-navigation-drawer,.workspace-sidebar){background:linear-gradient(135deg,rgba(var(--v-theme-surface-bright),.88),rgba(var(--v-theme-surface),.76))!important;backdrop-filter:blur(28px) saturate(135%);border-color:var(--material-edge)!important;box-shadow:var(--material-inset)}
+  html[data-material="frosted"] .v-main :is(.v-card,.rd-card,.rd-hero,.explorer,.settings-section-card){background:rgba(var(--v-theme-surface),.86)!important;border-color:var(--material-edge);box-shadow:var(--material-inset)}
+  html[data-material="liquid"] .v-main :is(.v-card,.rd-card,.rd-hero,.explorer,.settings-section-card){background:linear-gradient(140deg,rgba(var(--v-theme-surface-bright),.86),rgba(var(--v-theme-surface),.74))!important;border-color:var(--material-edge);box-shadow:var(--material-inset),0 6px 24px rgba(10,16,18,.08)}
+  html[data-material="liquid"] .v-dialog>.v-overlay__content>.v-card{border:1px solid var(--material-edge);box-shadow:var(--material-inset),var(--shadow-float);background:rgb(var(--v-theme-surface))!important}
+}
+@media(prefers-reduced-transparency:reduce){
+  html[data-material] :is(.v-app-bar,.v-navigation-drawer,.workspace-sidebar,.v-main :is(.v-card,.rd-card,.rd-hero,.explorer,.settings-section-card)){backdrop-filter:none!important;background:rgb(var(--v-theme-surface))!important}
+  html[data-material] :is(.v-application,.app-main){background-image:none}
+}

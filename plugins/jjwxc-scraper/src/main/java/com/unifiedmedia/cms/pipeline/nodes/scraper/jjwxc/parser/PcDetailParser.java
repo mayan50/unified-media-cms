@@ -36,7 +36,18 @@ public class PcDetailParser {
 
         // 作者
         el = doc.selectFirst("[itemprop=author]");
-        if (el != null) detail.addAuthor(el.text().trim());
+        if (el != null) {
+            detail.addAuthor(el.text().trim());
+            var authorLinks=el.select("a[href]");
+            var enclosingLink=el.closest("a[href]");
+            if(enclosingLink!=null)authorLinks.add(enclosingLink);
+            for(var link:authorLinks)try {
+                var uri=java.net.URI.create("https://www.jjwxc.net/").resolve(link.attr("href"));
+                if(!"www.jjwxc.net".equals(uri.getHost())||!"/oneauthor.php".equals(uri.getPath())||uri.getUserInfo()!=null)continue;
+                var id=Pattern.compile("(?:^|&)authorid=([0-9]{1,20})(?:&|$)").matcher(java.util.Objects.toString(uri.getQuery(),""));
+                if(id.find())detail.putExtra("authorId",id.group(1));
+            }catch(IllegalArgumentException ignored){}
+        }
 
         // 简介
         el = doc.selectFirst("#novelintro");

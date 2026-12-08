@@ -1,6 +1,7 @@
 package com.unifiedmedia.cms.config;
 
 import com.unifiedmedia.cms.entity.Category;
+import com.unifiedmedia.cms.pipeline.core.BookTaxonomy;
 import com.unifiedmedia.cms.repository.CategoryRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -9,61 +10,52 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-
 /**
- * 分类种子数据初始化器 — 检测 categories 表为空时自动导入受控词表。
+ * 分类初始化器 — 仅当 categories 表为空时写入内置建议词。
  * <p>
- * 数据来源：旧项目 media-asset-pipeline 的 categorys.json。
- * 设计原则：分类控死（严格受控词表），确保 LLM 打标时有一致的分类标准。
+ * 唯一词表来源是 pipeline-core 的 {@code taxonomy/book-taxonomy.json}，经
+ * {@link BookTaxonomy#suggestions(String)} 读取（当前 104 个书籍分类），
+ * 本类不再维护第二份硬编码词表（依据 2026-11-04 W1 复审决定）。
+ * <p>
+ * 边界：
+ * <ul>
+ *   <li>表非空即整体跳过：人工词条、未知词条、既有非空库一律不覆盖、不删除；</li>
+ *   <li>建议词不是白名单，采用归一化允许任何有据新词入库；</li>
+ *   <li>清库事务结束时 categories 仍为 0；这些内置项只在服务启动后出现，
+ *       复机核对以 core JSON 为准，不与业务作品数据混算。</li>
+ * </ul>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class CategorySeedInitializer {
 
-    private final CategoryRepository categoryRepository;
+    static final String MEDIA_TYPE_BOOK = "BOOK";
 
-    /**
-     * 书籍分类受控词表 — 从旧项目 categorys.json 导入，去除不适宜的分类。
-     * 分类是系统检索的骨架，放任 LLM 自由发挥会导致极度碎片化。
-     */
-    private static final List<String> BOOK_CATEGORIES = List.of(
-            "恋爱", "爱情", "言情", "古代言情", "现代言情", "玄幻言情", "浪漫青春",
-            "青春文学", "仙侠奇缘", "纯爱", "耽美", "百合", "无CP",
-            "格斗", "动作", "体育", "运动", "游戏竞技",
-            "军事", "超自然", "科幻", "科幻空间", "幻想未来",
-            "奇幻", "玄幻", "仙侠", "武侠", "传奇", "冒险", "机甲",
-            "悬疑", "推理", "惊悚", "恐怖",
-            "历史", "架空历史", "近代现代",
-            "现实", "都市", "校园", "日常",
-            "后宫", "悲剧", "喜剧",
-            "文学", "小说", "轻小说", "短篇", "传记",
-            "散文", "寓言", "童话", "儿童小说"
-    );
+    private final CategoryRepository categoryRepository;
 
     @EventListener(ApplicationReadyEvent.class)
     @Transactional
     public void initSeedCategories() {
         long count = categoryRepository.count();
         if (count > 0) {
-            log.info("[CategorySeedInitializer] categories 表已有 {} 条数据，跳过种子初始化", count);
+            log.info("[CategorySeedInitializer] categories 表已有 {} 条数据（含人工/未知词条），跳过内置初始化", count);
             return;
         }
 
-        log.info("[CategorySeedInitializer] categories 表为空，开始导入受控词表...");
+        var builtIn = BookTaxonomy.suggestions("categories");
+        log.info("[CategorySeedInitializer] categories 表为空，按 core book-taxonomy.json 写入 {} 个内置分类建议...", builtIn.size());
         int imported = 0;
-        for (String name : BOOK_CATEGORIES) {
-            // 避免重复
-            if (categoryRepository.findByNameAndMediaType(name, "BOOK").isEmpty()) {
-                Category cat = Category.builder()
+        for (String name : builtIn) {
+            // 唯一约束为 (name, media_type)；空库再跑/并发启动时仍避免重复写入
+            if (categoryRepository.findByNameAndMediaType(name, MEDIA_TYPE_BOOK).isEmpty()) {
+                categoryRepository.save(Category.builder()
                         .name(name)
-                        .mediaType("BOOK")
-                        .build();
-                categoryRepository.save(cat);
+                        .mediaType(MEDIA_TYPE_BOOK)
+                        .build());
                 imported++;
             }
         }
-        log.info("[CategorySeedInitializer] ✅ 受控分类词表导入完成，共 {} 条", imported);
+        log.info("[CategorySeedInitializer] 内置分类建议写入完成，共 {} 条（来源：book-taxonomy.json）", imported);
     }
 }

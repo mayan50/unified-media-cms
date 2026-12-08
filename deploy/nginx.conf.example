@@ -1,0 +1,46 @@
+# Nginx HTTPS 反向代理参考配置（支持大文件上传、WebSocket /ws 与反代 HTTPS Cookie）
+server {
+    listen 443 ssl http2;
+    server_name books.example.com;
+
+    ssl_certificate     /etc/nginx/certs/books.example.com.pem;
+    ssl_certificate_key /etc/nginx/certs/books.example.com.key;
+
+    # 允许上传大体积 PDF / 有声书文件
+    client_max_body_size 600m;
+
+    # 常规接口与前端静态页面
+    location / {
+        proxy_pass http://127.0.0.1:8090;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Ssl "";
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+
+    # WebSocket 实时任务进度通道
+    location /ws {
+        proxy_pass http://127.0.0.1:8090/ws;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Port $server_port;
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_set_header X-Forwarded-Ssl "";
+        proxy_read_timeout 3600s;
+    }
+}

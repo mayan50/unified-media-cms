@@ -1,7 +1,6 @@
 package com.unifiedmedia.cms.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.*;
@@ -27,14 +26,15 @@ public class AppSetting extends BaseTimedEntity {
     private String settingKey;
 
     @JsonIgnore
+    @ToString.Exclude
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "setting_value", nullable = false, columnDefinition = "jsonb")
     private String settingValue;
 
-    @JsonProperty("settingValue")
+    @JsonIgnore
     public Object getSettingValueParsed() {
         if (settingValue == null) return null;
         try { return MAPPER.readValue(settingValue, new TypeReference<>() {}); }
-        catch (Exception e) { log.warn("Failed to parse settingValue for key '{}': {}", settingKey, e.getMessage()); return settingValue; }
+        catch (Exception e) { log.warn("Failed to parse settingValue for key '{}'", settingKey); return null; }
     }
 }

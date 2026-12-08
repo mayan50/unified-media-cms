@@ -25,4 +25,9 @@ public enum MediaCategory {
 
     private final String label;
     private final String icon;
+
+    /** 从媒体格式推断大类（UNKNOWN/格式为 null → UNKNOWN）。 */
+    public static MediaCategory categoryOf(MediaFormat format) {
+        return format == null ? UNKNOWN : format.getCategory();
+    }
 }

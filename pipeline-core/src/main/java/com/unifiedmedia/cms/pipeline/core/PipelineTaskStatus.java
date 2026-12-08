@@ -11,9 +11,12 @@ public enum PipelineTaskStatus {
     QUEUED("排队中", false, false),
     RUNNING("执行中", false, false),
     SUCCESS("成功", true, false),
+    WARN("警告", true, false),
     FAILED("失败", true, true),
     SKIPPED("跳过", true, false),
-    PENDING_ARBITRATION("待裁决", true, false);
+    PENDING_ARBITRATION("待裁决", true, false),
+    /** 已取消（DEV-06A）：终态、非错误状态；由所属 Run 的 CANCELLING 推进而来 */
+    CANCELLED("已取消", true, false);
 
     /** 中文标签 */
     private final String label;

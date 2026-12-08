@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: unified-media-cms-db
+    ports:
+      - "127.0.0.1:56543:5432"
+    environment:
+      POSTGRES_USER: cms_dev
+      POSTGRES_DB: unified_media_cms_dev
+      POSTGRES_PASSWORD: ${CMS_DEV_DB_PASSWORD:?Set CMS_DEV_DB_PASSWORD or run scripts/start-local-dependencies.sh}
+    volumes:
+      - cms_postgres_data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cms_dev -d unified_media_cms_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+volumes:
+  cms_postgres_data:
+    name: unified-media-cms-postgres-data

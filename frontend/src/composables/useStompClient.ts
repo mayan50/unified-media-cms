@@ -13,14 +13,34 @@ import { Client, type IMessage } from '@stomp/stompjs'
 // ─── 订阅句柄 ───
 interface Subscription {
   stompSub: { unsubscribe: () => void }
-  handlers: Set<(body: any) => void>
+  handlers: Set<(body: unknown) => void>
 }
 
 // ─── 单例状态 ───
 let stompClient: Client | null = null
 let activeSubscriptions = new Map<string, Subscription>() // topic → Subscription
 let connectionPromise: Promise<void> | null = null
-let connectionResolvers: { resolve: () => void; reject: (err: any) => void }[] = []
+let connectionResolvers: { resolve: () => void; reject: (err: unknown) => void }[] = []
+/** 连接状态监听（B06）：重连后补读错过的事件。 */
+const connectionHandlers = new Set<(connected: boolean) => void>()
+
+function notifyConnection(connected: boolean) {
+  connectionHandlers.forEach(handler => {
+    try { handler(connected) } catch (e) {
+      if (import.meta.env.DEV) console.warn('[WS] Connection handler error', e)
+    }
+  })
+}
+
+/** 订阅连接状态变化；返回取消函数。仅通知本次订阅之后的连接变化。 */
+export function onConnectionChange(handler: (connected: boolean) => void): () => void {
+  connectionHandlers.add(handler)
+  return () => { connectionHandlers.delete(handler) }
+}
+
+export function pipelineConnected(): boolean {
+  return !!stompClient?.connected
+}
 
 function getBrokerURL(): string {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
@@ -59,15 +79,19 @@ function ensureConnected(): Promise<void> {
             }
           }
           resolvePending('connect')
+          // 断线期间的事件不会补发，页面据此重读当前状态。
+          notifyConnection(true)
         },
         onDisconnect: () => {
           if (import.meta.env.DEV) console.log('[WS] Disconnected')
+          notifyConnection(false)
         },
         onStompError: (frame) => {
           if (import.meta.env.DEV) console.error('[WS] STOMP error', frame.headers?.message)
           rejectPending(new Error(frame.headers?.message || 'STOMP error'))
         },
         onWebSocketClose: () => {
+          notifyConnection(false)
           // 连接关闭后，如果没有任何订阅了，彻底清理客户端
           if (activeSubscriptions.size === 0) {
             destroyClient()
@@ -88,7 +112,7 @@ function resolvePending(_type: string) {
   resolvers.forEach(r => r.resolve())
 }
 
-function rejectPending(err: any) {
+function rejectPending(err: unknown) {
   connectionPromise = null
   const resolvers = connectionResolvers
   connectionResolvers = []
@@ -129,7 +153,7 @@ function dispatchMessage(topic: string, msg: IMessage) {
  * @param handler  消息回调，接收解析后的 JSON body
  * @returns 取消订阅函数
  */
-export function subscribe(topic: string, handler: (body: any) => void): () => void {
+export function subscribe(topic: string, handler: (body: unknown) => void): () => void {
   let sub = activeSubscriptions.get(topic)
 
   if (sub) {
@@ -141,7 +165,7 @@ export function subscribe(topic: string, handler: (body: any) => void): () => vo
     activeSubscriptions.set(topic, sub)
 
     // 如果客户端已连接，立即订阅 STOMP topic
-    if (stompClient?.active) {
+    if (stompClient?.connected) {
       const stompSub = stompClient.subscribe(topic, (msg: IMessage) => {
         dispatchMessage(topic, msg)
       })

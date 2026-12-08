@@ -19,6 +19,10 @@ public class MediaRatingSynchronizer implements AssetDataSynchronizer {
 
     @Override
     public void synchronize(AssetDraft draft, Asset managedAsset) {
+        synchronize(draft,managedAsset,null);
+    }
+
+    public void synchronize(AssetDraft draft, Asset managedAsset, java.util.UUID versionId) {
         if (draft.getPendingRatings() == null || draft.getPendingRatings().isEmpty()) return;
 
         for (Map<String, Object> r : draft.getPendingRatings()) {
@@ -30,7 +34,8 @@ public class MediaRatingSynchronizer implements AssetDataSynchronizer {
             if (ratingValue == null) continue;
 
             // upsert: 同一 asset + sourcePlatform 只保留一条
-            List<MediaRating> existing = mediaRatingRepository.findByAssetId(managedAsset.getId())
+            List<MediaRating> existing = (versionId==null?mediaRatingRepository.findByAssetId(managedAsset.getId())
+                    :mediaRatingRepository.findByContentVersionId(versionId))
                     .stream().filter(mr -> sourcePlatform.equals(mr.getSourcePlatform()))
                     .toList();
 
@@ -43,6 +48,7 @@ public class MediaRatingSynchronizer implements AssetDataSynchronizer {
             } else {
                 rating = MediaRating.builder()
                         .assetId(managedAsset.getId())
+                        .contentVersionId(versionId)
                         .sourcePlatform(sourcePlatform)
                         .ratingValue(BigDecimal.valueOf(ratingValue))
                         .maxValue(BigDecimal.valueOf(maxValue))

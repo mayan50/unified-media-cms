@@ -1,40 +1,74 @@
 import axios from 'axios'
 import { getAcceptLanguage } from '../locales'
 import i18n from '../locales'
+import { safeApiMessage } from '../utils/apiError'
+
+export function readCsrfToken(): string | null {
+  if (typeof document === 'undefined' || !document.cookie) return null
+  const prefix = 'CMS_CSRF='
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim()
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length))
+    }
+  }
+  return null
+}
+
+/** 供原生 fetch（如 keepalive 进度保存）复用与 Axios 一致的 CSRF 请求头。 */
+export function csrfHeaders(): Record<string, string> {
+  const token = readCsrfToken()
+  return token ? { 'X-CSRF-Token': token } : {}
+}
+
+let unauthorizedHandler: (() => void) | null = null
+export function registerUnauthorizedHandler(handler: () => void) {
+  unauthorizedHandler = handler
+}
+export function notifyUnauthorized() {
+  unauthorizedHandler?.()
+}
 
 const api = axios.create({
   baseURL: '/api',
   timeout: 30000,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 })
 
-// Request interceptor — 自动带 Accept-Language
+// Request interceptor — 自动带 Accept-Language 与非只读请求的 CSRF Header
 api.interceptors.request.use((config) => {
   config.headers['Accept-Language'] = getAcceptLanguage()
+  const method = (config.method ?? 'get').toUpperCase()
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const csrf = readCsrfToken()
+    if (csrf) {
+      config.headers['X-CSRF-Token'] = csrf
+    }
+  }
   return config
 })
 
-// Response interceptor — 统一错误格式提取
+// Response interceptor — 统一错误格式提取与 401 登录失效处理
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    // 后端统一返回 { error, message }，提取可读错误消息
     const data = error.response?.data
     const status = error.response?.status
-    const message = data?.message || data?.error || error.message || i18n.global.t('toast.operationFailed')
+    const fallback = i18n.global.t('toast.operationFailed')
+    const message = safeApiMessage(data?.message, status ?? null, fallback)
+    if (status === 401 && data?.code === 'AUTH_REQUIRED' && unauthorizedHandler) {
+      unauthorizedHandler()
+    }
     if (import.meta.env.DEV) {
-      // 4xx 客户端错误（如 404、409）通常是业务逻辑的一部分，
-      // 组件的 catch 块会自行处理，不需要在控制台打印红色 error。
-      // 只对 5xx 服务端错误或网络错误打印 console.error。
       if (!status || status >= 500) {
-        console.error('API Error:', message, data)
+        console.error('API Error:', status ?? 'network')
       } else {
-        console.warn('API Client Error:', status, message)
+        console.warn('API Client Error:', status)
       }
     }
-    // 将提取的错误消息挂到 error 对象上，方便组件直接使用
     error.userMessage = message
     return Promise.reject(error)
   }

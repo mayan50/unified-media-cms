@@ -4,7 +4,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * 数据库写入目标指示器 — VfsDbHandler 的路由依据。
+ * 文件发布的数据库关联目标，由业务发布方选择明确的写入器。
  */
 @Getter
 @RequiredArgsConstructor

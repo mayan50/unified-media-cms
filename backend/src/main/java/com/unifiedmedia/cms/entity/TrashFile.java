@@ -23,6 +23,38 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 public class TrashFile extends BaseEntity {
+    /**
+     * 登记解除（字节保留）：版本显式删除后，本版本对受管归档的发布登记被释放。
+     * 清单恢复把它与 PENDING/DELETED 一样视为显式删除权威，拒绝旧清单重新挂账；
+     * 定时回收的 keyset 只选 PENDING，RELEASED 行永不驱动物理删除，原格式 COPY/MOVE 字节默认保留。
+     */
+    public static final String STATUS_RELEASED = "RELEASED";
+
+    @Column(name="publication_owner_asset_id")
+    private java.util.UUID publicationOwnerAssetId;
+    @Column(name="publication_owner_version_id")
+    private java.util.UUID publicationOwnerVersionId;
+    @Column(name="publication_role", length=64)
+    private String publicationRole;
+
+    @Column(name = "move_target_node_id")
+    private java.util.UUID moveTargetNodeId;
+
+    @Column(name = "move_target_path", columnDefinition = "text")
+    private String moveTargetPath;
+
+    @Column(name = "publication_locator_confirmed", nullable = false)
+    private boolean publicationLocatorConfirmed;
+
+    @Column(name = "expected_content_hash", length = 64)
+    private String expectedContentHash;
+
+    @Column(name = "cleanup_source_revision", columnDefinition = "text")
+    private String cleanupSourceRevision;
+
+    /** Canonical parent plus portable file name, used only to recognize a missing archive during restore. */
+    @Column(name = "restore_path", columnDefinition = "text")
+    private String restorePath;
 
     /**
      * 待删文件所在存储节点。
@@ -34,7 +66,7 @@ public class TrashFile extends BaseEntity {
     /**
      * 待删除的物理文件绝对路径。
      */
-    @Column(name = "file_path", nullable = false, length = 1024)
+    @Column(name = "file_path", nullable = false, columnDefinition = "text")
     private String filePath;
 
     /**
@@ -50,7 +82,7 @@ public class TrashFile extends BaseEntity {
     private String source;
 
     /**
-     * 状态：PENDING（待删除）、DELETED（已删除）。
+     * 状态：PENDING（待物理回收）、DELETED（已物理删除）、RELEASED（登记解除但字节保留）。
      */
     @Column(nullable = false, length = 20)
     @Builder.Default

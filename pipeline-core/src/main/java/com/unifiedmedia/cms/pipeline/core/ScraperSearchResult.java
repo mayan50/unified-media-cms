@@ -41,4 +41,12 @@ public class ScraperSearchResult {
 
     /** Additional source-specific data not captured by standard drafts */
     private Map<String, String> extraData;
+    /** Safe provider diagnostics, not metadata to adopt into the work. */
+    private List<String> warnings = List.of();
+
+    public ScraperSearchResult(String source,String externalId,String externalUrl,AssetDraft assetDraft,
+                               MediaDetailDraft detailDraft,Map<String,String> extraData) {
+        this.source=source;this.externalId=externalId;this.externalUrl=externalUrl;
+        this.assetDraft=assetDraft;this.detailDraft=detailDraft;this.extraData=extraData;
+    }
 }

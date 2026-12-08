@@ -1,5 +1,22 @@
 /* src/assets/global-page-layout.css
    全局页面布局标准样式 — 所有带侧边栏的管理页共用 */
+:root{--radius-sm:6px;--radius-md:8px;--radius-lg:12px}
+.workspace-layout{--workspace-gutter:28px;display:flex;height:calc(100vh - var(--v-layout-top,56px) - var(--v-layout-bottom,0px));height:calc(100dvh - var(--v-layout-top,56px) - var(--v-layout-bottom,0px));background:rgb(var(--v-theme-background));min-width:0;min-height:0}
+.workspace-main{flex:1;overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0}
+.settings-layout{--settings-content-width:100%;--settings-gutter:28px}
+/* Unified full-width fluid admin workspace across Workshop & Settings (matches File Manager & MoviePilot). */
+.settings-layout .page-view .page-body{width:100%;max-width:none;align-self:stretch;position:relative;padding:var(--settings-gutter)}
+.settings-layout .page-body > *{max-width:100%;margin-inline:0}
+.settings-layout .page-toolbar{padding-inline:var(--settings-gutter)}
+.settings-layout .page-view > .page-cards{padding-block:var(--settings-gutter);padding-inline:var(--settings-gutter)}
+.settings-layout .page-view .plugin-scroll{padding-block:20px;padding-inline:var(--settings-gutter)}
+.settings-layout .page-view .plugin-filters{padding-inline:var(--settings-gutter)}
+.settings-layout .storage-body .resource-location{margin-inline:var(--settings-gutter)}
+.settings-layout .storage-body .page-cards{padding-inline:var(--settings-gutter)}
+.settings-layout .storage-feedback{margin-inline:var(--settings-gutter)}
+html:has(.settings-layout){overflow-y:hidden}
+@media(max-width:650px){.settings-layout{--settings-gutter:20px}}
+@media(max-width:959px){.workspace-layout{flex-direction:column}}
 
 .page-view {
   height: 100%;
@@ -9,7 +26,20 @@
   background: rgb(var(--v-theme-background));
 }
 
-/* 强制锁死顶栏高度 = 左侧 sidebar-top 精准高度 69px，彻底杜绝边框错位 */
+/* Vuetify 3 .v-alert 默认带 flex:1 1 auto，放在纵向 flex 页面/弹窗容器里会把单条报错拉伸成整屏色块 */
+.page-view > .v-alert,
+.page-body > .v-alert,
+.workspace-main > .v-alert,
+.storage-body > .v-alert,
+.inspector-card > .v-alert,
+.browser-card > .v-alert,
+.browser-main > .v-alert,
+.browser-sheet > .v-alert,
+.v-dialog .v-card > .v-alert {
+  flex: 0 0 auto;
+}
+
+/* Legacy advanced pages keep their compact toolbar; ordinary pages opt in below. */
 .page-toolbar {
   flex: 0 0 69px;
   box-sizing: border-box;
@@ -17,7 +47,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 24px; /* 严禁加上下 padding，用 flex 居中文字 */
-  border-bottom: 1px solid rgb(var(--v-border-color));
+  border-bottom: 1px solid rgb(var(--v-theme-border-color));
   background: rgb(var(--v-theme-surface));
 }
 
@@ -29,7 +59,14 @@
 }
 
 .page-toolbar-left { display: flex; gap: 8px; align-items: center; }
-.page-toolbar-right { display: flex; align-items: center; }
+.page-toolbar-right { display: flex; gap: 8px; align-items: center; }
+
+@media (max-width: 650px) {
+  .page-toolbar {flex:0 0 auto;min-height:69px;flex-wrap:wrap;gap:12px;padding:12px 16px;}
+  .page-toolbar-left,.page-toolbar-right {min-width:0;flex-wrap:wrap;}
+  .v-dialog .v-card-title {white-space:normal;overflow-wrap:anywhere;}
+  .v-dialog .v-card-actions {flex-wrap:wrap;}
+}
 
 /* 普通表单 / 表格页面 */
 .page-body {
@@ -52,7 +89,7 @@
 /* 统一所有卡片风格 */
 .page-card {
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-border-color));
+  border: 1px solid rgb(var(--v-theme-border-color));
   border-radius: 10px;
   padding: 20px;
 }
@@ -66,15 +103,35 @@
 }
 
 .page-card-name { font-size: 14px; font-weight: 600; }
+/* Settings object cards share the form sections' geometry without changing workspace lists. */
+.settings-layout .page-card {border-radius:var(--radius-lg, 12px);padding:20px;min-width:0}
+.settings-layout .page-card-name {font-size:15px;line-height:1.5;overflow-wrap:anywhere;min-width:0}
+.settings-layout .page-table-wrap {border-radius:var(--radius-lg, 12px)}
+@media(max-width:650px){
+  .settings-layout .page-card {border-radius:var(--radius-md, 8px);padding:16px}
+  .settings-layout .page-table-wrap {border-radius:var(--radius-md, 8px)}
+}
 .page-card-actions { display: flex; gap: 4px; flex-shrink: 0; }
 .page-card-path { font-size: 12px; color: rgb(var(--v-theme-secondary)); font-family: 'JetBrains Mono', monospace; }
 
 /* 表格视图包裹器 */
 .page-table-wrap {
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-border-color));
+  border: 1px solid rgb(var(--v-theme-border-color));
   border-radius: 10px;
   overflow: hidden;
+}
+
+/* Explicit opt-in for shared configuration dialogs, including embedded search editors. */
+.v-dialog .v-overlay__content > .v-card.configuration-dialog-card {border-radius:18px}
+.v-dialog .configuration-dialog-title {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 24px;white-space:normal;font-size:18px;line-height:1.5}
+.v-dialog .configuration-dialog-title > span {overflow-wrap:anywhere;min-width:0}
+.v-dialog .configuration-dialog-content {padding:24px;overflow-y:auto}
+.v-dialog .configuration-dialog-content .v-field--variant-outlined {border-radius:10px}
+.v-dialog .configuration-dialog-content:has(> .organizer-submission){padding-top:0}
+@media(max-width:650px){
+  .v-dialog .v-overlay__content > .v-card.configuration-dialog-card {border-radius:14px}
+  .v-dialog .configuration-dialog-title,.v-dialog .configuration-dialog-content {padding:20px 16px}
 }
 
 /* 视图切换按钮组 */
@@ -86,6 +143,91 @@
   justify-content: center;
   align-items: center;
   padding: 8px;
-  border-top: 1px solid rgb(var(--v-border-color));
+  border-top: 1px solid rgb(var(--v-theme-border-color));
   background: rgb(var(--v-theme-surface));
+}
+
+.empty-action-state {
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+
+/* Explicit opt-in: ordinary page headings, not detail heroes or the advanced builder. */
+.workspace-layout .workspace-main .page-heading {
+  display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;
+  gap:16px 24px;margin:0 0 24px;min-width:0;
+  padding-bottom:16px;border-bottom:1px solid rgba(var(--v-theme-border-color), 0.7);
+}
+/* 后台工具页标题统一无衬线（衬线只留给前台资料库与书名） */
+.workspace-layout .workspace-main .page-heading h1 {
+  display:block;margin:0;font-family:var(--font-sans, system-ui, sans-serif);font-size:21px;font-weight:600;line-height:1.35;
+  letter-spacing:-0.015em;overflow-wrap:anywhere;
+}
+.workspace-layout .workspace-main .page-heading .page-heading-description {
+  margin:8px 0 0;font-size:14px;line-height:1.6;color:rgb(var(--v-theme-on-surface-variant));
+}
+.workspace-layout .workspace-main .page-heading .page-toolbar-left,
+.workspace-layout .workspace-main .page-heading .page-toolbar-right {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-width:0;
+}
+.workspace-layout .workspace-main .page-heading .page-toolbar-right {margin-left:auto;justify-content:flex-end}
+.workspace-layout .workspace-main .page-heading > .v-btn {flex-shrink:0;margin-top:0;margin-left:auto}
+.workspace-layout .workspace-main .page-heading.page-toolbar {
+  flex:0 0 auto;align-items:flex-start;min-height:0;margin:0;border:0;background:transparent;
+  padding-block:var(--workspace-gutter) 24px;
+  padding-inline:max(var(--workspace-gutter),calc((100% - var(--page-heading-width,100%))/2));
+}
+.settings-layout .workspace-main .page-heading.page-toolbar {
+  --page-heading-width:var(--settings-content-width);
+}
+.settings-layout .page-body > .page-heading {margin-inline:auto}
+.workspace-layout .workspace-main .page-view:has(> .page-heading) > .page-body {
+  min-height:0;padding:0 var(--workspace-gutter) var(--workspace-gutter);
+}
+.workspace-layout .workspace-main .page-view:has(> .page-heading) > .page-cards {padding-top:0}
+.settings-layout .page-view:has(> .page-heading) .storage-body > .resource-location {margin-top:0}
+.workshop-layout .novel-organizer {--page-heading-width:1416px}
+.workshop-layout .workspace-main .automatic-page > .page-body {padding:var(--workspace-gutter)}
+.workshop-layout .workspace-main .automatic-content {padding:0}
+/* Workspace object containers use the same visual scale; file rows remain dense. */
+.workshop-layout .automatic-rule {border:1px solid rgb(var(--v-theme-border-color));border-radius:var(--radius-lg, 12px);padding:20px}
+.workshop-layout .explorer {border-radius:var(--radius-lg, 12px)}
+.workshop-layout .resource-health > .v-table {border:1px solid rgb(var(--v-theme-border-color));border-radius:var(--radius-lg, 12px);overflow:hidden}
+.workshop-layout .resource-filters > .v-input {min-width:0}
+.workshop-layout .workspace-main > .file-manager,
+.workshop-layout .workspace-main > .resource-health {padding:var(--workspace-gutter)}
+@media(max-width:650px){
+  .workspace-layout{--workspace-gutter:20px}
+  .workspace-layout .workspace-main .page-heading{gap:12px;margin-bottom:24px}
+  .workspace-layout .workspace-main .page-heading h1{font-size:22px}
+  .workspace-layout .workspace-main .page-heading.page-toolbar{padding-bottom:20px}
+  .workspace-layout .workspace-main .page-heading .page-toolbar-left{max-width:100%}
+  .workspace-layout .workspace-main .page-heading .page-toolbar-left > .v-input{flex:1 1 140px;width:auto!important}
+  .workshop-layout .automatic-rule {border-radius:14px;padding:20px 16px}
+  .workshop-layout .explorer,.workshop-layout .resource-health > .v-table {border-radius:14px}
+}
+
+/* 统一禁用主按钮对比度：深浅主题均清晰降权，避免亮紫色假可点或浅色白字低对比 */
+.v-btn.v-btn--disabled.bg-primary {
+  background-color: rgba(var(--v-theme-on-surface), 0.12) !important;
+  color: rgba(var(--v-theme-on-surface), 0.45) !important;
+  opacity: 1 !important;
+}
+.v-btn.v-btn--disabled.text-primary {
+  color: rgba(var(--v-theme-on-surface), 0.42) !important;
+  opacity: 1 !important;
+}
+.v-btn.v-btn--disabled.v-btn--variant-elevated,
+.v-btn.v-btn--disabled.v-btn--variant-flat {
+  box-shadow: none !important;
+}
+
+/* 弹窗卡片背景完全不透明，避免底层文字穿透 */
+.v-dialog .v-overlay__content > .v-card {
+  background: rgb(var(--v-theme-surface)) !important;
 }
